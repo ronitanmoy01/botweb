@@ -29,7 +29,7 @@
             <p class="text-xs text-gray-400">{{ a.email }}</p>
           </td>
           <td class="px-4 py-3 text-xs {{ 'text-accent' if a.invite_id else 'text-gray-500' }}">{{ 'Invited' if a.invite_id else 'Self-referral' }}</td>
-          <td class="px-4 py-3 text-gray-400">{{ a.created_at.strftime('%b %d, %Y %H:%M') }}</td>
+          <td class="px-4 py-3 text-gray-400">{{ (a.created_at|local_dt).strftime('%b %d, %Y %H:%M') }}</td>
           <td class="px-4 py-3">
             <div class="flex gap-2">
               <form method="post" action="/admin-panel/applications/{{ a.id }}/approve/">
@@ -72,7 +72,7 @@
               {{ 'bg-green-500/20 text-green-400' if a.status == 'approved' else 'bg-red-500/20 text-red-400' }}">{{ a.status }}</span>
           </td>
           <td class="px-4 py-3 text-gray-400">{{ a.decision_note or "—" }}</td>
-          <td class="px-4 py-3 text-gray-400">{{ a.decided_at.strftime('%b %d, %Y') if a.decided_at else "—" }}</td>
+          <td class="px-4 py-3 text-gray-400">{{ (a.decided_at|local_dt).strftime('%b %d, %Y') if a.decided_at else "—" }}</td>
         </tr>
         {% endfor %}
       </tbody>

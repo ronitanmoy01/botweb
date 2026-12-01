@@ -18,7 +18,7 @@
         <div>
           <p class="font-semibold">{{ c.title }}</p>
           {% if c.description %}<p class="mt-1 text-sm text-gray-400">{{ c.description }}</p>{% endif %}
-          <p class="mt-2 text-xs text-gray-500">Submitted {{ c.created_at.strftime('%b %d, %Y %H:%M') }}</p>
+          <p class="mt-2 text-xs text-gray-500">Submitted {{ (c.created_at|local_dt).strftime('%b %d, %Y %H:%M') }}</p>
         </div>
         <div class="flex shrink-0 gap-2">
           <form method="post" action="/admin-panel/contributions/{{ c.id }}/approve/">

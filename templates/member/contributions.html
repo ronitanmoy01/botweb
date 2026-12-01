@@ -25,7 +25,7 @@
         {% for c in contributions %}
         <tr>
           <td class="px-4 py-3 font-medium">{{ c.title }}</td>
-          <td class="px-4 py-3 text-gray-400">{{ c.created_at.strftime('%b %d, %Y') }}</td>
+          <td class="px-4 py-3 text-gray-400">{{ (c.created_at|local_dt).strftime('%b %d, %Y') }}</td>
           <td class="px-4 py-3">
             <span class="rounded-full px-2 py-0.5 text-xs
               {{ 'bg-green-500/20 text-green-400' if c.status == 'approved' else ('bg-red-500/20 text-red-400' if c.status == 'rejected' else 'bg-yellow-500/20 text-yellow-400') }}">

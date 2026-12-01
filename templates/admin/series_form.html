@@ -210,7 +210,7 @@
               <div class="flex-1">
                 <span class="font-semibold">{{ ep.number }}. {{ ep.title }}</span>
                 {% if ep.runtime_minutes %}<span class="text-gray-400"> · {{ ep.runtime_minutes }}min</span>{% endif %}
-                {% if ep.air_date %}<span class="text-gray-400"> · {{ ep.air_date.strftime('%Y-%m-%d') if ep.air_date else '' }}</span>{% endif %}
+                {% if ep.air_date %}<span class="text-gray-400"> · {{ (ep.air_date|local_dt).strftime('%Y-%m-%d') if ep.air_date else '' }}</span>{% endif %}
                 {% if ep.description %}<p class="mt-1 text-xs text-gray-400">{{ ep.description[:80] }}{% if ep.description|length > 80 %}...{% endif %}</p>{% endif %}
               </div>
               <form method="post" action="/admin-panel/series/{{ series.id }}/seasons/{{ season.id }}/episodes/{{ ep.id }}/delete/" class="ml-2">

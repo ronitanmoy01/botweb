@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.security import hash_password
-from app.core.templating import templates
+from app.core.templating import format_local_dt, templates
 from app.dependencies.auth import check_csrf, get_csrf_token, require_roles
 from app.models.community import (
     ApplicationStatus,
@@ -179,7 +179,7 @@ async def _queue_verification(session: AsyncSession, user: User) -> None:
             "display_name": user.display_name,
             "recipient_email": user.email,
             "verify_link": f"{settings.app_base_url.rstrip('/')}/verify-email/{raw}/",
-            "expires_at": (_now() + timedelta(hours=settings.email_verification_token_expire_hours)).strftime("%Y-%m-%d %H:%M UTC"),
+            "expires_at": format_local_dt(_now() + timedelta(hours=settings.email_verification_token_expire_hours), "%Y-%m-%d %H:%M"),
         },
         dedupe_key=f"email_verification:{user.id}:{raw[:16]}",
     )

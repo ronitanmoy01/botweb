@@ -69,7 +69,7 @@
               </span>
             </td>
             <td class="px-4 py-3 text-gray-400">{{ invite.points_reserved }}</td>
-            <td class="px-4 py-3 text-gray-400">{{ invite.expires_at.strftime('%b %d, %Y') }}</td>
+            <td class="px-4 py-3 text-gray-400">{{ (invite.expires_at|local_dt).strftime('%b %d, %Y') }}</td>
             <td class="px-4 py-3 text-right">
               {% if invite.status == 'pending' %}
               <form method="post" action="/my/invites/{{ invite.id }}/revoke/">

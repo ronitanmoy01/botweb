@@ -13,7 +13,7 @@
   </p>
   {% if current_user.email_verified_at %}
   <div class="rounded-lg border border-green-500/40 bg-green-500/10 p-4 text-sm text-green-200">
-    Your email was verified on {{ current_user.email_verified_at.strftime('%b %d, %Y') }}.
+    Your email was verified on {{ (current_user.email_verified_at|local_dt).strftime('%b %d, %Y') }}.
   </div>
   {% else %}
   <form method="post" action="/resend-verification/">

@@ -36,7 +36,7 @@
           </td>
           <td class="px-4 py-3 text-gray-400">{{ job.attempt_count }}/{{ job.max_attempts }}</td>
           <td class="px-4 py-3 text-red-400/80 max-w-xs truncate" title="{{ job.last_error }}">{{ job.last_error or "—" }}</td>
-          <td class="px-4 py-3 text-gray-400">{{ job.created_at.strftime('%b %d %H:%M') }}</td>
+          <td class="px-4 py-3 text-gray-400">{{ (job.created_at|local_dt).strftime('%b %d %H:%M') }}</td>
         </tr>
         {% endfor %}
       </tbody>

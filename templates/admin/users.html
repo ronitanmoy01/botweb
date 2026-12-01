@@ -68,7 +68,7 @@
             <span class="text-xs text-gray-600">—</span>
             {% endif %}
           </td>
-          <td class="px-4 py-3 text-gray-400">{{ u.created_at.strftime('%d %b %Y') if u.created_at else '' }}</td>
+          <td class="px-4 py-3 text-gray-400">{{ (u.created_at|local_dt).strftime('%d %b %Y') if u.created_at else '' }}</td>
           <td class="px-4 py-3">
             {% if can_manage and not is_self %}
             <form method="post" action="/admin-panel/users/{{ u.id }}/status/" class="inline" {% if u.is_active %}onsubmit="return confirm('Ban {{ u.email|e }}?')"{% endif %}>

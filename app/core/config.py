@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     smtp_use_tls: bool = True
     smtp_use_ssl: bool = False
     smtp_timeout: int = 20
+    # IANA timezone used to render timestamps in the UI (e.g. Asia/Dhaka).
+    timezone: str = "UTC"
     # Public base URL used to build absolute links in emails. Never read from the request Host header.
     app_base_url: str = "http://localhost:8000"
     password_reset_token_expire_minutes: int = 30
@@ -48,6 +50,18 @@ class Settings(BaseSettings):
     points_per_approved_contribution: int = 25
     # Resend-verification cooldown, in seconds.
     resend_verification_cooldown_seconds: int = 60
+
+    @property
+    def local_zone(self):
+        """ZoneInfo for the site's display timezone; falls back to UTC if invalid."""
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            return ZoneInfo(self.timezone)
+        except (ZoneInfoNotFoundError, ValueError, KeyError):
+            from datetime import timezone as _tz
+
+            return _tz.utc
 
     @property
     def email_configured(self) -> bool:

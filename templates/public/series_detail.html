@@ -136,7 +136,7 @@
                   <div class="font-semibold">{{ ep.number }}. {{ ep.title }}</div>
                   <div class="mt-1 text-xs text-gray-400">
                     {% if ep.runtime_minutes %}{{ ep.runtime_minutes }}min{% endif %}
-                    {% if ep.air_date %} · {{ ep.air_date.strftime('%Y-%m-%d') }}{% endif %}
+                    {% if ep.air_date %} · {{ (ep.air_date|local_dt).strftime('%Y-%m-%d') }}{% endif %}
                   </div>
                   {% if ep.description %}
                   <p class="mt-1 text-xs text-gray-300">{{ ep.description }}</p>

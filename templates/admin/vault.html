@@ -23,7 +23,7 @@
           <p class="font-semibold">{{ row.title }}</p>
           <p class="mt-1 text-sm text-blue-400 break-all">{{ row.link.label }} — {{ row.link.url }}</p>
           <p class="mt-2 text-xs text-gray-500">
-            Added by @{{ row.adder }} · {{ row.link.created_at.strftime('%b %d, %Y %H:%M') }}
+            Added by @{{ row.adder }} · {{ (row.link.created_at|local_dt).strftime('%b %d, %Y %H:%M') }}
           </p>
         </div>
         <div class="flex shrink-0 gap-2">

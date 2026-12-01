@@ -21,6 +21,7 @@ dependencies = [
     "pyjwt>=2.15.1",
     "python-multipart>=0.0.33",
     "sqlalchemy[asyncio]>=2.1.6",
+    "tzdata>=2025.1",
     "uvicorn[standard]>=0.54.0",
 ]
 

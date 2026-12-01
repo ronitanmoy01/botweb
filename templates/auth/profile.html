@@ -17,7 +17,7 @@
           <p class="mt-1 text-gray-400">{{ user.email }}</p>
           <div class="mt-2 flex items-center gap-3 text-sm">
             <span class="rounded-full bg-accent/20 px-3 py-1 text-accent">{{ user.role.replace('_', ' ').title() }}</span>
-            <span class="block text-gray-400">Member since {{ user.created_at.day }} {{ user.created_at.strftime('%B %Y') }}</span>
+            <span class="block text-gray-400">Member since {{ (user.created_at|local_dt).day }} {{ (user.created_at|local_dt).strftime('%B %Y') }}</span>
           </div>
           <form method="post" action="/profile/name/" class="mt-4 flex items-center gap-2">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -198,7 +198,7 @@
               </span>
             </div>
             <p class="mt-2 text-xs text-gray-300 line-clamp-2">{{ review.content }}</p>
-            <p class="mt-2 text-xs text-gray-500">{{ review.created_at.strftime('%b %d, %Y') }}</p>
+            <p class="mt-2 text-xs text-gray-500">{{ (review.created_at|local_dt).strftime('%b %d, %Y') }}</p>
             {% if not review.is_approved %}
             <span class="mt-2 inline-block text-xs rounded-full bg-yellow-500/20 px-2 py-0.5 text-yellow-400">Pending approval</span>
             {% endif %}

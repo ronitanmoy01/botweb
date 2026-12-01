@@ -16,7 +16,7 @@ from app.core.security import (
     record_login_failure,
     verify_password,
 )
-from app.core.templating import templates
+from app.core.templating import format_local_dt, templates
 from app.dependencies.auth import SESSION_USER_KEY, check_csrf, get_csrf_token
 from app.models.user import User
 from app.services import invitations, tokens
@@ -181,7 +181,7 @@ async def _queue_verification(session: AsyncSession, user: User) -> None:
             "display_name": user.display_name,
             "recipient_email": user.email,
             "verify_link": f"{settings.app_base_url.rstrip('/')}/verify-email/{raw}/",
-            "expires_at": (_utcnow() + timedelta(hours=settings.email_verification_token_expire_hours)).strftime("%Y-%m-%d %H:%M UTC"),
+            "expires_at": format_local_dt(_utcnow() + timedelta(hours=settings.email_verification_token_expire_hours), "%Y-%m-%d %H:%M"),
         },
         dedupe_key=f"email_verification:{user.id}:{raw[:16]}",
     )

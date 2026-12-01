@@ -7,7 +7,6 @@ from markupsafe import escape
 from app.core.config import BASE_DIR, get_settings
 from app.models.user import ADMIN_ROLES
 
-
 def _page_context(request: Request) -> dict:
     from app.dependencies.auth import get_csrf_token
     # Set by the global get_current_user dependency in app.main, so every page sees the signed-in user.
@@ -102,5 +101,29 @@ templates = Jinja2Templates(directory=BASE_DIR / "templates", context_processors
 templates.env.globals["site_name"] = get_settings().site_name
 templates.env.globals["current_year"] = lambda: datetime.now().year
 templates.env.globals["meta_description"] = _meta_description
+templates.env.globals["local_tz_name"] = get_settings().timezone
 templates.env.filters["poster_url"] = _poster_url
 templates.env.filters["person_links"] = _person_links
+
+
+def _local_dt(value):
+    """Convert a naive/aware UTC datetime to the site's display timezone.
+
+    DB columns are stored naive UTC, so they are assumed UTC before conversion.
+    Missing values render empty rather than failing the page.
+    """
+    from datetime import timezone
+
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(get_settings().local_zone)
+
+
+def format_local_dt(value, fmt: str) -> str:
+    """Format a naive-UTC datetime in the site's display timezone (for email text)."""
+    return _local_dt(value).strftime(fmt) if value else ""
+
+
+templates.env.filters["local_dt"] = _local_dt

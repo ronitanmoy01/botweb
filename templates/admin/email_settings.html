@@ -102,7 +102,7 @@
               </span>
             </td>
             <td class="px-4 py-2 text-gray-400">{{ job.attempt_count }}</td>
-            <td class="px-4 py-2 text-gray-400">{{ job.created_at.strftime('%b %d %H:%M') }}</td>
+            <td class="px-4 py-2 text-gray-400">{{ (job.created_at|local_dt).strftime('%b %d %H:%M') }}</td>
           </tr>
           {% endfor %}
         </tbody>

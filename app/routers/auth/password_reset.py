@@ -24,7 +24,7 @@ from app.core.security import (
     record_login_failure,
     verify_password,
 )
-from app.core.templating import templates
+from app.core.templating import format_local_dt, templates
 from app.dependencies.auth import check_csrf, get_csrf_token
 from app.models.tokens import PasswordResetToken
 from app.models.user import User
@@ -92,7 +92,7 @@ async def forgot_password_submit(
         template_data={
             "display_name": user.display_name,
             "reset_link": link,
-            "expires_at": (_now() + timedelta(minutes=settings.password_reset_token_expire_minutes)).strftime("%Y-%m-%d %H:%M UTC"),
+            "expires_at": format_local_dt(_now() + timedelta(minutes=settings.password_reset_token_expire_minutes), "%Y-%m-%d %H:%M"),
         },
         dedupe_key=f"password_reset:{user.id}:{raw[:16]}",
     )

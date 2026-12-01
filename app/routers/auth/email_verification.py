@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.security import login_locked, record_login_failure
-from app.core.templating import templates
+from app.core.templating import format_local_dt, templates
 from app.dependencies.auth import check_csrf, get_csrf_token, get_current_user
 from app.models.tokens import EmailVerificationToken
 from app.models.user import User
@@ -92,7 +92,7 @@ async def resend_verification(
             "display_name": user.display_name,
             "recipient_email": user.email,
             "verify_link": link,
-            "expires_at": (_utcnow() + timedelta(hours=settings.email_verification_token_expire_hours)).strftime("%Y-%m-%d %H:%M UTC"),
+            "expires_at": format_local_dt(_utcnow() + timedelta(hours=settings.email_verification_token_expire_hours), "%Y-%m-%d %H:%M"),
         },
         dedupe_key=f"email_verification:{user.id}:{raw[:16]}",
     )
