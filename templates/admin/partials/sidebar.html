@@ -1,0 +1,92 @@
+{#
+  Sidebar nav. "active" matches the request path so the open page is always marked.
+  Roles: system settings, mail log and the audit log are super_admin only; the rest is staff.
+#}
+{% set path = request.url.path %}
+{% macro item(href, label, exact=false) %}
+  {% set active = path == href if exact else path.startswith(href) %}
+  <a href="{{ href }}" class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm {% if active %}bg-raise text-white{% else %}text-gray-400 hover:bg-white/5 hover:text-gray-200{% endif %}">
+    <span class="h-1.5 w-1.5 shrink-0 rounded-full {% if active %}bg-accent{% else %}bg-transparent{% endif %}"></span>
+    {{ label }}
+  </a>
+{% endmacro %}
+{% macro group(label) %}
+  <p class="px-3 pt-5 pb-1 text-xs font-medium text-gray-600">{{ label }}</p>
+{% endmacro %}
+
+<aside id="admin-sidebar" class="hidden w-64 shrink-0 flex-col border-r border-white/5 bg-surface md:flex">
+  <div class="flex h-16 items-center gap-2 border-b border-white/5 px-6">
+    <span class="flex h-7 w-7 items-center justify-center rounded bg-accent text-sm font-bold text-white">M</span>
+    <a href="/admin-panel/" class="text-base font-medium tracking-tight">{{ site_name }}</a>
+  </div>
+
+  <nav class="flex-1 overflow-y-auto px-3 pb-6 text-sm">
+    {{ group("Overview") }}
+    {{ item("/admin-panel/", "Dashboard", exact=true) }}
+    {{ item("/admin-panel/analytics/", "Analytics") }}
+
+    {{ group("Catalog") }}
+    {{ item("/admin-panel/movies/", "Movies") }}
+    {{ item("/admin-panel/series/", "Series") }}
+    {{ item("/admin-panel/taxonomies/", "Genres & tags") }}
+
+    {{ group("Moderation") }}
+    {{ item("/admin-panel/moderation/", "Reviews & comments") }}
+    {{ item("/admin-panel/applications/", "Registration requests") }}
+
+    {{ group("Community") }}
+    {{ item("/admin-panel/contributions/", "Contributions") }}
+    {{ item("/admin-panel/vault/", "Secure vault") }}
+    {{ item("/admin-panel/users/", "Users") }}
+
+    {% if current_user and current_user.role == 'super_admin' %}
+    {{ group("System") }}
+    {{ item("/admin-panel/settings/", "System settings") }}
+    {{ item("/admin-panel/email/log/", "Mail log") }}
+    {{ item("/admin-panel/audit/", "Audit log") }}
+    {% endif %}
+  </nav>
+
+  <div class="border-t border-white/5 px-3 py-3">
+    <a href="/" class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-gray-400 hover:bg-white/5 hover:text-gray-200">
+      <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M10 19l-7-7 7-7M3 12h18"/></svg>
+      Back to site
+    </a>
+  </div>
+</aside>
+
+{# Mobile menu: sidebar collapses to a disclosure so admin works on phones. #}
+<details class="group relative z-50 md:hidden">
+  <summary class="fixed left-4 top-4 z-50 flex h-10 w-10 cursor-pointer list-none items-center justify-center rounded-lg border border-white/10 bg-surface text-gray-300">
+    <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </summary>
+  <div class="fixed inset-0 z-40 bg-black/60"></div>
+  <div class="fixed inset-y-0 left-0 z-40 w-64 overflow-y-auto border-r border-white/5 bg-surface p-3 text-sm">
+    <div class="flex h-10 items-center gap-2 px-3">
+      <span class="flex h-7 w-7 items-center justify-center rounded bg-accent text-sm font-bold text-white">M</span>
+      <span class="text-base font-medium">{{ site_name }}</span>
+    </div>
+    <nav class="pt-2">
+      {{ group("Overview") }}
+      {{ item("/admin-panel/", "Dashboard", exact=true) }}
+      {{ item("/admin-panel/analytics/", "Analytics") }}
+      {{ group("Catalog") }}
+      {{ item("/admin-panel/movies/", "Movies") }}
+      {{ item("/admin-panel/series/", "Series") }}
+      {{ item("/admin-panel/taxonomies/", "Genres & tags") }}
+      {{ group("Moderation") }}
+      {{ item("/admin-panel/moderation/", "Reviews & comments") }}
+      {{ item("/admin-panel/applications/", "Registration requests") }}
+      {{ group("Community") }}
+      {{ item("/admin-panel/contributions/", "Contributions") }}
+      {{ item("/admin-panel/vault/", "Secure vault") }}
+      {{ item("/admin-panel/users/", "Users") }}
+      {% if current_user and current_user.role == 'super_admin' %}
+      {{ group("System") }}
+      {{ item("/admin-panel/settings/", "System settings") }}
+      {{ item("/admin-panel/email/log/", "Mail log") }}
+      {{ item("/admin-panel/audit/", "Audit log") }}
+      {% endif %}
+    </nav>
+  </div>
+</details>

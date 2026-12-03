@@ -41,6 +41,7 @@ class PointsReason(StrEnum):
     INVITATION_REFUND = "invitation_refund"
     INVITEE_JOINED = "invitee_joined"
     CONTRIBUTION_REWARD = "contribution_reward"
+    NAME_CHANGE = "name_change"
 
 
 class PointsLedger(Base):
@@ -77,6 +78,10 @@ class Invitation(Base):
     status: Mapped[str] = mapped_column(String(16), default=InvitationStatus.PENDING, server_default=InvitationStatus.PENDING, index=True)
     # Points held from the inviter while the invite is pending.
     points_reserved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Points the inviter earns when the invitee verifies their email. Held here
+    # (instead of credited at approval) so a referral cannot be farmed by an
+    # account that never confirms its address. NULL means nothing is owed.
+    reward_amount: Mapped[int | None] = mapped_column(Integer, default=None)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)

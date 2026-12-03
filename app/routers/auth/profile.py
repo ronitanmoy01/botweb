@@ -3,17 +3,37 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.templating import templates
-from app.dependencies.auth import check_csrf, get_current_user
+from app.dependencies.auth import check_csrf, get_csrf_token, get_current_user
 from app.models.catalog import Comment, Favorite, Review, Watchlist
+from app.models.community import PointsReason
 from app.models.user import User
-from app.services import reputation
+from app.services import points, reputation, site_settings
 from app.services.admin_log import log_action
 
 router = APIRouter(include_in_schema=False)
 
 _URL = "/profile/"
+_EDIT_URL = "/profile/edit/"
+
+
+@router.get("/profile/edit/", response_class=HTMLResponse, response_model=None)
+async def edit_profile(request: Request, user: User | None = Depends(get_current_user)) -> HTMLResponse:
+    """The profile editing page: display name now, email change when that lands."""
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+    return templates.TemplateResponse(
+        request,
+        "auth/edit_profile.html",
+        {
+            "page_title": "Edit profile",
+            "user": user,
+            "csrf_token": get_csrf_token(request),
+            "flash_message": request.session.pop("flash_message", None),
+        },
+    )
 
 
 @router.post("/profile/name/", response_model=None)
@@ -31,14 +51,35 @@ async def change_name(
 
     name = display_name.strip()
     if not 2 <= len(name) <= 100:
+        # Only the edit page has the form, so this flash is only ever read there.
         request.session["flash_message"] = "Display names need 2 to 100 characters."
-        return RedirectResponse(_URL, status_code=303)
+        return RedirectResponse(_EDIT_URL, status_code=303)
+    if name == user.display_name:
+        request.session["flash_message"] = "That is already your display name."
+        return RedirectResponse(_EDIT_URL, status_code=303)
+
+    # Changing the display name may cost points (site setting, default free).
+    cost = int(
+        await site_settings.get_value(
+            session, site_settings.POINTS_PER_NAME_CHANGE,
+            str(get_settings().points_per_name_change),
+        )
+    )
+    if cost > 0:
+        if not points.can_invite(user, cost):  # spendable balance: balance - reserved
+            request.session["flash_message"] = f"You need {cost:,} points to change your display name."
+            return RedirectResponse(_EDIT_URL, status_code=303)
+        await points.charge(
+            session, user, cost, PointsReason.NAME_CHANGE,
+            f"name_change:{user.id}:{name.lower()}",
+            reference_type="user", reference_id=user.id,
+        )
 
     log_action(session, user, "user.display_name_changed", target=user.email, detail=f"{user.display_name} -> {name}")
     user.display_name = name
     await session.commit()
     request.session["flash_message"] = "Display name updated."
-    return RedirectResponse(_URL, status_code=303)
+    return RedirectResponse(_EDIT_URL, status_code=303)
 
 
 @router.get("/profile/", response_class=HTMLResponse, response_model=None)
@@ -77,6 +118,7 @@ async def profile(
         {
             "page_title": "Profile",
             "user": user,
+            "csrf_token": get_csrf_token(request),
             "flash_message": request.session.pop("flash_message", None),
             "favorites_count": favorites_count,
             "watchlist_count": watchlist_count,

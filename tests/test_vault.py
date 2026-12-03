@@ -8,6 +8,7 @@ auto-approve (or a staff member) publishes without a queue at all.
 import asyncio
 import re
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -50,7 +51,9 @@ def _no_live_scrape(monkeypatch):
     monkeypatch.setattr(script, "load_v2", lambda: _Stub)
 
 
-def _seed(email: str, role: Role = Role.USER, *, auto_approve: bool = False, lifetime: int = 0) -> uuid.UUID:
+def _seed(
+    email: str, role: Role = Role.USER, *, auto_approve: bool = False, lifetime: int = 0, verified: bool = True
+) -> uuid.UUID:
     async def run() -> uuid.UUID:
         async with SessionLocal() as session:
             user = User(
@@ -61,6 +64,9 @@ def _seed(email: str, role: Role = Role.USER, *, auto_approve: bool = False, lif
                 is_active=True,
                 can_auto_approve=auto_approve,
                 points_lifetime=lifetime,
+                # Contribution is gated on verification, so tests that upload
+                # must be verified unless they are testing the gate itself.
+                email_verified_at=datetime.now(timezone.utc).replace(tzinfo=None) if verified else None,
             )
             session.add(user)
             await session.commit()
@@ -675,7 +681,7 @@ def test_display_name_can_be_edited(client):
     user = _seed(f"rename@{_HOST}")
     _login(client, f"rename@{_HOST}")
 
-    page = client.get("/profile/")
+    page = client.get("/profile/edit/")
     response = client.post(
         "/profile/name/",
         data={"csrf_token": _csrf(page.text), "display_name": "New Name"},

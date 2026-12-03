@@ -19,7 +19,7 @@ from app.core.templating import templates
 from app.dependencies.auth import check_csrf, get_csrf_token, require_roles
 from app.models.community import Contribution, ContributionStatus, PointsReason
 from app.models.user import Role, User
-from app.services import points
+from app.services import points, site_settings
 from app.services.admin_log import log_action
 
 router = APIRouter(include_in_schema=False, prefix="/admin-panel/contributions")
@@ -70,8 +70,12 @@ async def approve_contribution(
         request.session["flash_message"] = "That contribution is no longer pending."
         return RedirectResponse(_URL, status_code=303)
 
-    settings = get_settings()
-    reward = settings.points_per_approved_contribution
+    reward = int(
+        await site_settings.get_value(
+            session, site_settings.POINTS_PER_APPROVED_CONTRIBUTION,
+            str(get_settings().points_per_approved_contribution),
+        )
+    )
     author = await session.get(User, contribution.user_id)
     credited = False
     if author is not None and reward > 0:

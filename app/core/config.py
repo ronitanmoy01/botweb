@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     uploads_dir: Path = BASE_DIR / "uploads"
     max_upload_bytes: int = 10 * 1024 * 1024
 
+    # ---- Passwords ----
+    # Minimum length enforced on registration and password change.
+    password_min_length: int = MIN_PASSWORD_LENGTH
+    # Maximum length, capping the work a single request can force on the hasher.
+    password_max_length: int = MAX_PASSWORD_LENGTH
+
     # ---- Email / Gmail SMTP ----
     mail_enabled: bool = False
     mail_from_name: str = "MovieHub"
@@ -36,6 +42,10 @@ class Settings(BaseSettings):
     smtp_timeout: int = 20
     # IANA timezone used to render timestamps in the UI (e.g. Asia/Dhaka).
     timezone: str = "UTC"
+    # Who may join: "invite_only" requires an invitation, "public" opens sign-up to anyone.
+    registration_mode: Literal["invite_only", "public"] = "invite_only"
+    # New accounts must confirm their email by clicking the link we send them.
+    require_email_verification: bool = True
     # Public base URL used to build absolute links in emails. Never read from the request Host header.
     app_base_url: str = "http://localhost:8000"
     password_reset_token_expire_minutes: int = 30
@@ -48,6 +58,8 @@ class Settings(BaseSettings):
     points_per_invited_member: int = 1000
     invitation_expiry_hours: int = 72
     points_per_approved_contribution: int = 25
+    # Points charged to change a display name. 0 keeps it free (the default).
+    points_per_name_change: int = 0
     # Resend-verification cooldown, in seconds.
     resend_verification_cooldown_seconds: int = 60
 

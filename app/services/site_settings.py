@@ -1,0 +1,104 @@
+"""Read and write the site-wide settings an admin changes from the panel.
+
+Each setting is a key/value row, so adding a setting needs only a new key here,
+not a schema change. A setting the admin has not touched falls back to the
+value in .env, so a fresh database behaves exactly as configured.
+"""
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.site_settings import SiteSetting
+
+# Keys an admin can change from the System settings page.
+REGISTRATION_MODE = "registration_mode"
+REQUIRE_EMAIL_VERIFICATION = "require_email_verification"
+POINTS_PER_APPROVED_CONTRIBUTION = "points_per_approved_contribution"
+POINTS_PER_INVITED_MEMBER = "points_per_invited_member"
+INVITATION_EXPIRY_HOURS = "invitation_expiry_hours"
+POINTS_PER_NAME_CHANGE = "points_per_name_change"
+MIN_PASSWORD_LENGTH = "min_password_length"
+SITE_NAME = "site_name"
+APP_BASE_URL = "app_base_url"
+# SMTP: stored so the panel is the one place to configure mail. The app password is
+# stored only when the admin typed one; an empty stored value means "use .env".
+MAIL_ENABLED = "mail_enabled"
+SMTP_HOST = "smtp_host"
+SMTP_PORT = "smtp_port"
+SMTP_USERNAME = "smtp_username"
+SMTP_PASSWORD = "smtp_password"
+SMTP_USE_SSL = "smtp_use_ssl"
+MAIL_FROM_ADDRESS = "mail_from_address"
+MAIL_FROM_NAME = "mail_from_name"
+SUPPORT_EMAIL = "support_email"
+
+MODE_PUBLIC = "public"
+MODE_INVITE_ONLY = "invite_only"
+
+
+async def get_value(session: AsyncSession, key: str, default: str) -> str:
+    """The admin's saved value for `key`, or `default` when none has been set."""
+    return await session.scalar(select(SiteSetting.value).where(SiteSetting.key == key)) or default
+
+
+async def set_value(session: AsyncSession, key: str, value: str) -> None:
+    """Create or overwrite one setting. The caller commits."""
+    row = await session.scalar(select(SiteSetting).where(SiteSetting.key == key))
+    if row is None:
+        session.add(SiteSetting(key=key, value=value))
+    else:
+        row.value = value
+
+
+# Settings applied to the live config object, keyed by the attribute they set.
+# Everything else stays env-only (paths, keys, the mail worker's internals).
+_LIVE = {
+    SITE_NAME: "site_name",
+    APP_BASE_URL: "app_base_url",
+    MIN_PASSWORD_LENGTH: "password_min_length",
+    MAIL_ENABLED: "mail_enabled",
+    SMTP_HOST: "smtp_host",
+    SMTP_PORT: "smtp_port",
+    SMTP_USERNAME: "smtp_username",
+    SMTP_PASSWORD: "smtp_password",
+    SMTP_USE_SSL: "smtp_use_ssl",
+    MAIL_FROM_ADDRESS: "mail_from_address",
+    MAIL_FROM_NAME: "mail_from_name",
+    SUPPORT_EMAIL: "support_email",
+}
+_BOOL_KEYS = {MAIL_ENABLED, SMTP_USE_SSL, REQUIRE_EMAIL_VERIFICATION}
+_INT_KEYS = {MIN_PASSWORD_LENGTH, SMTP_PORT}
+
+
+async def stored_overrides(session: AsyncSession) -> dict[str, str]:
+    """Every setting the admin has saved, as {key: value}."""
+    rows = (await session.scalars(select(SiteSetting))).all()
+    return {row.key: row.value for row in rows}
+
+
+def apply_live(overrides: dict[str, str], settings) -> None:
+    """Push stored settings onto the running config object.
+
+    Called at startup and after a save, so a change shows up immediately in this
+    process while the database row carries it across restarts and other workers.
+    An empty SMTP password is skipped: blank means "keep whatever .env says".
+    """
+    for key, attr in _LIVE.items():
+        raw = overrides.get(key)
+        if raw is None or raw == "":
+            continue
+        if key in _BOOL_KEYS:
+            value = raw == "true"
+        elif key in _INT_KEYS:
+            try:
+                value = int(raw)
+            except ValueError:
+                continue
+        else:
+            value = raw
+        setattr(settings, attr, value)
+
+
+async def apply_stored(session: AsyncSession, settings) -> None:
+    """Load the saved settings and apply the live ones to `settings`."""
+    apply_live(await stored_overrides(session), settings)

@@ -17,16 +17,28 @@
           <p class="mt-1 text-gray-400">{{ user.email }}</p>
           <div class="mt-2 flex items-center gap-3 text-sm">
             <span class="rounded-full bg-accent/20 px-3 py-1 text-accent">{{ user.role.replace('_', ' ').title() }}</span>
+            {% if user.email_verified_at %}
+            <span class="flex items-center gap-1 rounded-full bg-green-500/20 px-3 py-1 text-green-400">
+              <svg class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>
+              Verified
+            </span>
+            {% else %}
+            <span class="flex items-center gap-1 rounded-full bg-yellow-500/20 px-3 py-1 text-yellow-400">
+              <svg class="h-3 w-3" fill="currentColor" viewBox="0 0 20 20"><path d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 6a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 6zm0 9a1 1 0 100-2 1 1 0 000 2z"/></svg>
+              Not verified
+            </span>
+            <span class="text-gray-400">Verify to unlock contributions and referrals.</span>
+            {% endif %}
             <span class="block text-gray-400">Member since {{ (user.created_at|local_dt).day }} {{ (user.created_at|local_dt).strftime('%B %Y') }}</span>
           </div>
-          <form method="post" action="/profile/name/" class="mt-4 flex items-center gap-2">
+          {# An unverified member can ask for a fresh verification link from here. #}
+          {% if not user.email_verified_at %}
+          <form method="post" action="/resend-verification/" class="mt-2">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <input name="display_name" type="text" value="{{ user.display_name or '' }}" maxlength="100" required minlength="2"
-                   placeholder="Display name" aria-label="Display name"
-                   class="w-56 rounded bg-surface px-3 py-1.5 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
-            <button type="submit" class="rounded bg-accent/80 px-3 py-1.5 text-xs font-semibold hover:bg-accent">Save name</button>
+            <button type="submit" class="rounded bg-accent/80 px-3 py-1.5 text-xs font-semibold hover:bg-accent">Resend verification email</button>
           </form>
-        </div>
+          {% endif %}
+          <a href="/profile/edit/" class="mt-4 inline-block rounded border border-white/10 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-white/5">Edit profile</a>
       </div>
       {% if user.role in admin_roles %}
       <a href="/admin-panel/" class="rounded-lg bg-accent px-4 py-2 text-sm font-semibold hover:opacity-90">Admin Panel</a>

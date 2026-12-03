@@ -46,7 +46,13 @@ def _seed(email: str, role: Role, is_active: bool = True) -> uuid.UUID:
 
 
 def _csrf_for(client: TestClient, path: str) -> str:
-    return _csrf(client.get(path).text)
+    """A CSRF token from `path`, falling back to the login form when the page has
+    no form to render one (e.g. when the row's controls are hidden by role)."""
+    html = client.get(path).text
+    match = re.search(r'name="csrf_token"\s+value="([^"]+)"', html)
+    if match:
+        return match.group(1)
+    return _csrf(client.get("/login/").text)
 
 
 def _user_row(user_id: uuid.UUID) -> User:

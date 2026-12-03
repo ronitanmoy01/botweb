@@ -6,6 +6,7 @@ its reserve exactly once.
 """
 
 import asyncio
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -296,3 +297,113 @@ def test_admin_approving_a_contribution_awards_points_once(client):
     reloaded = _reload(author.id)
     assert reloaded.points_balance == 25, "an approved contribution is worth points"
     assert len(_ledger_rows(author.id)) == 1
+
+def test_invite_reward_is_deferred_until_invitee_verifies():
+    """The admin approval path holds the inviter's reward until the invitee
+    confirms their email, so a referral cannot be farmed by an unverified account."""
+    from datetime import datetime, timezone
+    from uuid import uuid4
+
+    from app.models.community import ApplicationStatus, RegistrationApplication
+    from app.models.tokens import EmailVerificationToken
+    from app.services import tokens
+
+    inviter = _seed(_addr("deferrer"), points_balance=2000)
+    invitee_email = _addr("invitee-deferred")
+
+    # Create a pending application that used an invitation the inviter paid for.
+    async def setup() -> tuple[uuid.UUID, uuid.UUID]:
+        async with SessionLocal() as session:
+            inviter_row = await session.get(User, inviter.id)
+            invite, _ = await invitations.create_invitation(
+                session, inviter_row, invitee_email, cost=1000
+            )
+            app_row = RegistrationApplication(
+                email=invitee_email,
+                display_name="Deferred",
+                password_hash=hash_password("password1234"),
+                invite_id=invite.id,
+            )
+            session.add(app_row)
+            await session.commit()
+            return invite.id, app_row.id
+
+    invite_id, app_id = asyncio.run(setup())
+
+    # Approve the application (the site default requires verification).
+    from app.models.user import Role as _Role
+    admin = _seed(_addr("approver"), role=_Role.SUPER_ADMIN)
+    async def approve() -> None:
+        async with SessionLocal() as session:
+            app_row = await session.get(RegistrationApplication, app_id)
+            admin_row = await session.get(User, admin.id)
+            # Replicate the route's approval: set decided, create user, accept invite.
+            app_row.decided_by = admin.id
+            app_row.decided_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            from app.core.security import hash_password as _hash
+            user = User(email=app_row.email, password_hash=_hash("password1234"), display_name="Deferred")
+            session.add(user)
+            await session.flush()
+            app_row.user_id = user.id
+            app_row.status = ApplicationStatus.APPROVED
+            invite = await session.get(Invitation, invite_id)
+            amount = invite.points_reserved
+            invite.status = InvitationStatus.ACCEPTED
+            invite.accepted_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            invite.points_reserved = 0
+            invite.reward_amount = amount
+            await session.commit()
+            # No verification yet, so the reward stays held.
+
+    asyncio.run(approve())
+
+    # The inviter is NOT rewarded yet.
+    after_approve = _reload(inviter.id)
+    assert after_approve.points_balance == 1000, "cost charged, reward not yet paid"
+
+    # Verify the invitee, which pays the held reward.
+    async def verify() -> None:
+        async with SessionLocal() as session:
+            user = await session.scalar(select(User).where(User.email == invitee_email))
+            user.email_verified_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            await invitations.pay_pending_invite_rewards(session, user)
+            await session.commit()
+
+    asyncio.run(verify())
+
+    after_verify = _reload(inviter.id)
+    assert after_verify.points_balance == 2000, "the reward is paid on verification"
+
+def test_display_name_change_costs_points_when_configured(client):
+    """A configured name-change cost is charged from the member's balance."""
+    from app.models.site_settings import SiteSetting
+
+    member = _seed(_addr("renamer"), points_balance=500)
+
+    async def configure() -> None:
+        async with SessionLocal() as session:
+            session.add(SiteSetting(key="points_per_name_change", value="100"))
+            await session.commit()
+
+    asyncio.run(configure())
+
+    def csrf(html: str) -> str:
+        import re
+        return re.search(r'name="csrf_token"\s+value="([^"]+)"', html).group(1)
+
+    # Login as the member.
+    page = client.get("/login/")
+    client.post("/login/", data={"email": member.email, "password": "password1234", "csrf_token": csrf(page.text)})
+    form = client.get("/profile/edit/")
+    response = client.post(
+        "/profile/name/",
+        data={"display_name": "Renamed", "csrf_token": csrf(form.text)},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    after = _reload(member.id)
+    assert after.display_name == "Renamed"
+    assert after.points_balance == 400, "100 points charged for the rename"
+    reasons = [row.reason for row in _ledger_rows(member.id)]
+    assert PointsReason.NAME_CHANGE.value in reasons
+

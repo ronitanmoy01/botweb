@@ -89,7 +89,39 @@ def test_admin_dashboard_renders_stats_and_links(client):
     response = client.get("/admin-panel/")
 
     assert response.status_code == 200
-    assert "Total Movies" in response.text
-    assert "Pending Reviews" in response.text
-    assert "/admin-panel/movies/new/" in response.text
-    assert "/admin-panel/series/new/" in response.text
+    # The professional dashboard shows quiet stat cards and recent titles; the
+    # "add" actions live in the sidebar's Movies/Series pages, not here.
+    assert "Movies" in response.text
+    assert "Series" in response.text
+    assert "Reviews to review" in response.text
+    assert "/admin-panel/movies/" in response.text
+    assert "/admin-panel/series/" in response.text
+
+def _active_sidebar_labels(html: str) -> set[str]:
+    """The sidebar links carrying the active highlight, by their label text."""
+    import re as _re
+
+    return set(
+        label.strip()
+        for label in _re.findall(
+            r'<a href="/admin-panel/[^"]*"\s+class="[^"]*bg-raise[^"]*">\s*<span class="h-1\.5 w-1\.5[^"]*"></span>\s*([^<]+)',
+            html,
+        )
+    )
+
+
+def test_sidebar_marks_only_the_current_page_active(client):
+    """The Dashboard link must not glow on every admin page (prefix-match bug)."""
+    _seed_user("sidebar@example.com", Role.SUPER_ADMIN)
+    _login(client, "sidebar@example.com", "password1234")
+
+    settings = client.get("/admin-panel/settings/")
+    assert settings.status_code == 200
+    active = _active_sidebar_labels(settings.text)
+    assert "Dashboard" not in active, "Dashboard must not be active on the settings page"
+    assert "System settings" in active
+
+    dash = client.get("/admin-panel/")
+    active = _active_sidebar_labels(dash.text)
+    assert "Dashboard" in active, "Dashboard is active on its own page"
+

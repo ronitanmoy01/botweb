@@ -1,0 +1,169 @@
+{% extends "admin/base.html" %}
+
+{% block content %}
+<section class="mx-auto max-w-3xl">
+  <h1 class="text-3xl font-bold">System settings</h1>
+  <p class="mt-2 text-gray-400">Every runtime setting in one place. Changes apply immediately and persist — they survive restarts and reach every worker.</p>
+
+  {% if flash_message %}
+  <div class="mt-6 rounded-lg border border-green-500/20 bg-green-500/10 px-4 py-3 text-green-400">{{ flash_message }}</div>
+  {% endif %}
+
+  <form method="post" action="/admin-panel/settings/save/" class="mt-6 space-y-6">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+    <!-- Site -->
+    <div class="rounded-lg border border-white/10 bg-card p-6">
+      <h2 class="text-lg font-medium">Site</h2>
+      <p class="mt-1 text-sm text-gray-400">Name, base URL, who may join, and password rules.</p>
+      <div class="mt-4 grid gap-4 sm:grid-cols-2">
+        <label class="block">
+          <span class="text-sm text-gray-400">Site name</span>
+          <input name="site_name" type="text" value="{{ site_name }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">Base URL (for links in emails)</span>
+          <input name="app_base_url" type="url" placeholder="https://example.com" value="{{ app_base_url }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">Minimum password length</span>
+          <input name="min_password_length" type="number" min="6" max="128" value="{{ min_password_length }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+      </div>
+      <div class="mt-4 space-y-3">
+        <label class="flex items-start gap-3 rounded-lg border border-white/10 p-4 hover:bg-white/5">
+          <input type="radio" name="registration_mode" value="public" {% if registration_mode == 'public' %}checked{% endif %}
+                 class="mt-1 h-4 w-4 accent-accent">
+          <span>
+            <span class="block font-medium">Open to public</span>
+            <span class="mt-0.5 block text-xs text-gray-400">Anyone can request an account, no invitation needed.</span>
+          </span>
+        </label>
+        <label class="flex items-start gap-3 rounded-lg border border-white/10 p-4 hover:bg-white/5">
+          <input type="radio" name="registration_mode" value="invite_only" {% if registration_mode != 'public' %}checked{% endif %}
+                 class="mt-1 h-4 w-4 accent-accent">
+          <span>
+            <span class="block font-medium">Invite-only</span>
+            <span class="mt-0.5 block text-xs text-gray-400">A valid invitation code is required before the sign-up form is shown.</span>
+          </span>
+        </label>
+      </div>
+      <label class="mt-4 flex items-center gap-3 text-sm text-gray-300">
+        <input type="checkbox" name="require_verification" {% if require_verification %}checked{% endif %}
+               class="h-4 w-4 accent-accent">
+        Require email verification for new accounts
+      </label>
+    </div>
+
+    <!-- Points -->
+    <div class="rounded-lg border border-white/10 bg-card p-6">
+      <h2 class="text-lg font-medium">Points &amp; invitations</h2>
+      <p class="mt-1 text-sm text-gray-400">Rewards and costs for community actions.</p>
+      <div class="mt-4 grid gap-4 sm:grid-cols-2">
+        <label class="block">
+          <span class="text-sm text-gray-400">Points per approved contribution</span>
+          <input name="points_per_approved_contribution" type="number" min="0" max="10000"
+                 value="{{ points_per_approved_contribution }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">Invitation cost (paid by inviter)</span>
+          <input name="points_per_invited_member" type="number" min="0" max="1000000"
+                 value="{{ points_per_invited_member }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">Invitation expiry (hours)</span>
+          <input name="invitation_expiry_hours" type="number" min="1" max="8760"
+                 value="{{ invitation_expiry_hours }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">Display-name change cost</span>
+          <input name="points_per_name_change" type="number" min="0" max="1000000"
+                 value="{{ points_per_name_change }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+      </div>
+    </div>
+
+    <!-- Email -->
+    <div class="rounded-lg border border-white/10 bg-card p-6">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-medium">Email (SMTP)</h2>
+          <p class="mt-1 text-sm text-gray-400">Outgoing mail. The app password is stored encrypted-at-rest by the database and never shown back.</p>
+        </div>
+        <span class="rounded-full px-3 py-1 text-xs {{ 'bg-green-500/20 text-green-400' if email_configured else 'bg-yellow-500/20 text-yellow-400' }}">
+          {{ 'Configured' if email_configured else 'Incomplete' }}
+        </span>
+      </div>
+      <div class="mt-4 grid gap-4 sm:grid-cols-2">
+        <label class="flex items-center gap-2 sm:col-span-2">
+          <input type="checkbox" name="mail_enabled" value="true" {% if mail_enabled %}checked{% endif %} class="h-4 w-4 accent-accent">
+          <span class="text-sm text-gray-300">Enable email sending</span>
+        </label>
+        <label class="flex items-center gap-2 sm:col-span-2">
+          <input type="checkbox" name="smtp_use_ssl" value="true" {% if smtp_use_ssl %}checked{% endif %} class="h-4 w-4 accent-accent">
+          <span class="text-sm text-gray-300">Use SSL (port 465). Uncheck for STARTTLS (587).</span>
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">SMTP host</span>
+          <input name="smtp_host" type="text" value="{{ smtp_host }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">SMTP port</span>
+          <input name="smtp_port" type="number" min="1" max="65535" value="{{ smtp_port }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">Username</span>
+          <input name="smtp_username" type="text" value="{{ smtp_username }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">App password</span>
+          <input name="smtp_password" type="password" autocomplete="new-password"
+                 placeholder="{{ 'Leave blank to keep current' if smtp_password_set else 'Not set' }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">From address</span>
+          <input name="mail_from_address" type="email" value="{{ mail_from_address }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">From name</span>
+          <input name="mail_from_name" type="text" value="{{ mail_from_name }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">Support email (Help page)</span>
+          <input name="support_email" type="email" value="{{ support_email }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+      </div>
+      <p class="mt-3 text-xs text-gray-500">Queued: {{ queued }} &middot; Failed: {{ failed }} &middot;
+        <a href="/admin-panel/email/log/" class="text-accent hover:underline">Mail log →</a></p>
+    </div>
+
+    <button type="submit" class="rounded bg-accent/80 px-5 py-2 text-sm font-semibold hover:bg-accent">Save settings</button>
+  </form>
+
+  <!-- Test email lives outside the save form so it never persists half-typed values. -->
+  <div class="mt-8 rounded-lg border border-white/10 bg-card p-6">
+    <h2 class="text-lg font-medium">Send a test email</h2>
+    <p class="mt-1 text-sm text-gray-400">Sends a real message using the saved settings above.</p>
+    <form method="post" action="/admin-panel/settings/test-email/" class="mt-3 flex flex-col gap-3 sm:flex-row">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input name="recipient" type="email" required placeholder="you@example.com"
+             class="flex-1 rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+      <button type="submit" class="rounded bg-green-600 px-5 py-2 text-sm font-semibold hover:opacity-90">Send test</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

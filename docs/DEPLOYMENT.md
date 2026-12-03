@@ -1,4 +1,15 @@
-# Deployment Guide
+# MovieHub — Deployment Guide
+
+**Last updated:** December 2026  
+**Migration head:** `b8c9d0e1f2a4`  
+**Tests:** 151 passing
+
+## Before anything else
+
+`site_settings` is a database table, so a fresh deploy boots with `.env` values. Everything set in the admin **System settings** page is stored in that table and **overrides `.env` at startup**. Two consequences:
+
+1. If you change `MOVIEHUB_SITE_NAME` in `.env` after someone saved a site name in the panel, the panel wins. Change it in the panel, or delete the row.
+2. `.env` still owns what the panel cannot: `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, `ENVIRONMENT`, `UPLOADS_DIR`, `MAX_UPLOAD_BYTES`. Those need a redeploy/restart to change.
 
 ## Production Setup
 
@@ -10,15 +21,48 @@ MOVIEHUB_ENVIRONMENT=production
 MOVIEHUB_SECRET_KEY=<generate-strong-random-key>
 MOVIEHUB_DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/moviehub
 
-# Optional
+# Strongly recommended
+MOVIEHUB_APP_BASE_URL=https://yourdomain.com   # used for links inside emails
+MOVIEHUB_TIMEZONE=Asia/Dhaka                   # display only; DB stores UTC
+MOVIEHUB_MAIL_ENABLED=false                    # turn on after SMTP is verified
+
+# Optional overrides (also editable in the admin panel)
 MOVIEHUB_SITE_NAME=MovieHub
+MOVIEHUB_REGISTRATION_MODE=invite_only
+MOVIEHUB_REQUIRE_EMAIL_VERIFICATION=true
+MOVIEHUB_POINTS_PER_APPROVED_CONTRIBUTION=25
+MOVIEHUB_POINTS_PER_INVITED_MEMBER=1000
+MOVIEHUB_POINTS_PER_NAME_CHANGE=0
+MOVIEHUB_INVITATION_EXPIRY_HOURS=72
 MOVIEHUB_MAX_UPLOAD_BYTES=10485760
+
+# SMTP settings (also editable in admin panel; .env is fallback)
+MOVIEHUB_SMTP_HOST=smtp.gmail.com
+MOVIEHUB_SMTP_PORT=587
+MOVIEHUB_SMTP_USERNAME=your-account@gmail.com
+MOVIEHUB_SMTP_PASSWORD=your-16-character-app-password
+MOVIEHUB_SMTP_USE_TLS=true                     # STARTTLS on 587
+MOVIEHUB_SMTP_USE_SSL=false                    # SSL on 465
+MOVIEHUB_SMTP_TIMEOUT=20
+MOVIEHUB_MAIL_FROM_ADDRESS=your-account@gmail.com
+MOVIEHUB_MAIL_FROM_NAME=MovieHub
+MOVIEHUB_SUPPORT_EMAIL=support@yourdomain.com
+
+# Token lifetimes (script-time only, not runtime-editable)
+MOVIEHUB_PASSWORD_RESET_TOKEN_EXPIRE_MINUTES=30
+MOVIEHUB_EMAIL_VERIFICATION_TOKEN_EXPIRE_HOURS=24
+
+# Email delivery (script-time only)
+MOVIEHUB_EMAIL_MAX_RETRIES=3
+MOVIEHUB_EMAIL_WORKER_INTERVAL_SECONDS=10
 ```
 
 Generate secret key:
 ```bash
-python -c "import secrets; print(secrets.token_urlsafe(32))"
+uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
+
+**Startup refuses to boot in production with the dev secret key.** That is the one guardrail you cannot configure away.
 
 ### 2. Database Setup
 
@@ -26,18 +70,29 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 # Create PostgreSQL database
 createdb moviehub
 
-# Run migrations
-alembic upgrade head
+# Run migrations (15 total, head b8c9d0e1f2a4)
+uv run alembic upgrade head
 
-# Create admin user
-python -m app.scripts.create_admin
+# Create the first super admin (interactive)
+uv run python -m app.scripts.create_admin
 ```
 
-### 3. Application Server (uvicorn)
+Verified against PostgreSQL 16 and Neon. `asyncpg` is the driver; any `postgresql+asyncpg://` URL works.
+
+### 3. Application Server
 
 ```bash
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4
+# Single process — simplest, and the only safe default for the email worker
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
+
+**Multi-worker warning.** The email worker runs as an `asyncio` task inside the app. With `--workers 4` you get four workers polling the same `email_outbox`, so a given message can be picked up twice. Pick one:
+
+- Run **one** app process and scale vertically (fine for this workload), or
+- Run the app with N workers and start **one** extra process that only drains mail (a small script calling `email_worker.worker_loop(stop_event)`), or
+- Add a `SELECT … FOR UPDATE SKIP LOCKED` claim in `drain_once()` before scaling workers.
+
+Until one of those is in place, `--workers 1`.
 
 ### 4. Reverse Proxy (nginx)
 
@@ -49,12 +104,13 @@ server {
     ssl_certificate /path/to/cert.pem;
     ssl_certificate_key /path/to/key.pem;
 
-    client_max_body_size 10M;
+    client_max_body_size 10M;   # keep in step with MOVIEHUB_MAX_UPLOAD_BYTES
 
     location / {
         proxy_pass http://127.0.0.1:8000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 
     location /static/ {
@@ -68,6 +124,8 @@ server {
     }
 }
 ```
+
+The app sets `https_only` on the session cookie when `MOVIEHUB_ENVIRONMENT=production`, so TLS termination must actually happen in front of it or every login will silently fail.
 
 ### 5. Process Manager (systemd)
 
@@ -83,7 +141,8 @@ Type=simple
 User=www-data
 WorkingDirectory=/path/to/botweb
 Environment="PATH=/path/to/botweb/.venv/bin"
-ExecStart=/path/to/botweb/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4
+EnvironmentFile=/path/to/botweb/.env
+ExecStart=/path/to/botweb/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 Restart=always
 
 [Install]
@@ -95,6 +154,8 @@ sudo systemctl enable moviehub
 sudo systemctl start moviehub
 ```
 
+`EnvironmentFile` keeps real credentials out of the unit file. Ensure `.env` is mode `600`.
+
 ## Docker Deployment
 
 `Dockerfile`:
@@ -104,7 +165,7 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-RUN pip install uv
+RUN pip install --no-cache-dir uv
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
@@ -117,16 +178,15 @@ CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "800
 `docker-compose.yml`:
 
 ```yaml
-version: '3.8'
-
 services:
   web:
     build: .
     ports:
       - "8000:8000"
+    env_file:
+      - .env
     environment:
       - MOVIEHUB_ENVIRONMENT=production
-      - MOVIEHUB_SECRET_KEY=${SECRET_KEY}
       - MOVIEHUB_DATABASE_URL=postgresql+asyncpg://user:pass@db:5432/moviehub
     volumes:
       - ./uploads:/app/uploads
@@ -146,30 +206,79 @@ volumes:
   pgdata:
 ```
 
+Migrations are not automatic: run `docker compose run --rm web uv run alembic upgrade head` before the first start, and on every deploy that adds a migration.
+
+## Email (SMTP)
+
+Configure in the admin panel (`/admin-panel/settings/` → Email), not in `.env`, once you are past first boot:
+
+1. Set host, port, username, **app password**, from-address, from-name.
+2. Enable **Email sending**.
+3. Use **Send test email** on the same page.
+4. Check `/admin-panel/email/log/` for delivery status and any SMTP error.
+
+Gmail requires a 16-character app password — never the account password. Port 587 uses STARTTLS (leave "Use SSL" unchecked); port 465 uses SSL.
+
+**The SMTP password is stored in plaintext in `site_settings`.** That table is admin-only, but anyone with database read access can see it. If that matters for your deployment, keep the password in `.env` instead by never typing one into the panel (an empty panel field means "use `.env`").
+
+If mail is misconfigured the site still works: the worker logs a warning and does not start. Verification and reset links then only exist in the mail log, so admins can retrieve them manually.
+
+## Health Check
+
+`GET /healthz` runs `SELECT 1` and returns 503 if the database is unreachable. Point the load balancer / uptime monitor at it.
+
 ## Security Checklist
 
-- [ ] Strong secret key set
-- [ ] HTTPS enabled
-- [ ] Firewall configured
-- [ ] Database password secured
-- [ ] File permissions correct (644 code, 600 .env)
-- [ ] Regular backups configured
-- [ ] Error monitoring set up
-- [ ] Keep dependencies updated
+- [ ] `MOVIEHUB_SECRET_KEY` set to a strong random value (startup enforces this in production)
+- [ ] HTTPS enabled (session cookie is `https_only` in production)
+- [ ] `MOVIEHUB_APP_BASE_URL` matches the real public URL (broken email links otherwise)
+- [ ] Database password secured, not in the unit file
+- [ ] `.env` mode `600`, code `644`
+- [ ] Admin panel accessible only to trusted staff — every settings change is audited
+- [ ] `MOVIEHUB_REGISTRATION_MODE` set as intended (invite-only is the safer default)
+- [ ] `MOVIEHUB_REQUIRE_EMAIL_VERIFICATION=true` if you rely on the referral-reward deferral
+- [ ] Backups configured
+- [ ] Error monitoring configured
+- [ ] Dependencies updated (`uv lock --upgrade` on a schedule, test before deploy)
 
 ## Backup
 
 ```bash
-# Database
+# Database — site_settings, points ledger, users, contributions all live here
 pg_dump moviehub > backup_$(date +%Y%m%d).sql
 
-# Uploads
+# Uploads (posters/backdrops)
 tar -czf uploads_$(date +%Y%m%d).tar.gz uploads/
 ```
 
+The database is the source of truth. `.env` should be backed up separately in a secret store — losing it does not lose data, but you will need to regenerate the secret key (which logs everyone out).
+
+## Upgrading
+
+```bash
+git pull
+uv sync
+uv run alembic upgrade head
+sudo systemctl restart moviehub
+```
+
+Restarting re-reads `site_settings` at startup, so admin-panel values are re-applied to the new process automatically.
+
 ## Monitoring
 
-- Check logs: `journalctl -u moviehub -f`
-- Monitor disk space for uploads/
-- Database connection pool tuning
-- Consider Redis for session storage
+- Logs: `journalctl -u moviehub -f`
+- Mail queue depth and failures: `/admin-panel/email/log/`
+- Admin activity: `/admin-panel/audit/`
+- View counts: `/admin-panel/analytics/`
+- Disk: `uploads/` grows with posters; monitor free space
+- DB: connection pool tuning via `asyncpg` connect args if you see exhaustion under load
+
+## Known Production Gaps
+
+| Gap | Impact | Workaround |
+|---|---|---|
+| Email worker is per-process | Duplicate sends with `--workers > 1` | Run one app process (default guidance above) |
+| SMTP password plaintext in DB | DB reader can see it | Leave panel password blank, use `.env` |
+| Tailwind/HTMX from CDN | Third-party dependency at runtime, CSP needs `unsafe-inline` | Compile Tailwind standalone CLI, vendor HTMX with SRI |
+| IMDb scraper uses curl-cffi | Cloudflare changes can break imports | Falls back to manual fields; or add a TMDB API key |
+| No page cache | DB-bound latency under load | Add Redis when metrics justify it |

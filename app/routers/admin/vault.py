@@ -22,7 +22,7 @@ from app.models.catalog import Movie, MovieStatus, Series
 from app.models.community import Contribution, ContributionStatus
 from app.models.user import Role, User
 from app.models.vault import VaultLink, VaultStatus
-from app.services import vault
+from app.services import site_settings, vault
 from app.services.admin_log import log_action
 from app.services.validation import safe_url
 
@@ -138,7 +138,12 @@ async def approve_link(
         request.session["flash_message"] = "That link is no longer pending."
         return RedirectResponse(_URL, status_code=303)
 
-    reward = get_settings().points_per_approved_contribution
+    reward = int(
+        await site_settings.get_value(
+            session, site_settings.POINTS_PER_APPROVED_CONTRIBUTION,
+            str(get_settings().points_per_approved_contribution),
+        )
+    )
     await vault.approve_link(session, admin, link, reward)
 
     # A link approved on a draft title publishes that title too, and the matching

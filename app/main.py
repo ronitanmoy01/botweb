@@ -9,7 +9,7 @@ from app.core.config import BASE_DIR, get_settings
 from app.core.templating import templates
 from app.dependencies.auth import get_current_user
 from app.routers import health, seo
-from app.routers.admin import analytics as admin_analytics, applications as admin_applications, audit as admin_audit, contributions as admin_contributions, dashboard, email as admin_email, mail_log, moderation, movies as admin_movies, series as admin_series, taxonomies as admin_taxonomies, users as admin_users, vault as admin_vault
+from app.routers.admin import analytics as admin_analytics, applications as admin_applications, audit as admin_audit, contributions as admin_contributions, dashboard, mail_log, moderation, movies as admin_movies, series as admin_series, settings as admin_settings, taxonomies as admin_taxonomies, users as admin_users, vault as admin_vault
 from app.routers.auth import accounts, email_verification, password_reset, profile
 from app.routers.community import leaderboard, public_profile
 from app.routers.member import community as member_community, features as member_features, social as member_social
@@ -38,6 +38,16 @@ def create_app() -> FastAPI:
     async def _start_email_worker() -> None:
         """Drain the email outbox on a background task. Never crashes the app if SMTP is misconfigured."""
         nonlocal _email_worker_stop, _email_worker_task
+        # Apply the admin's saved settings before anything reads the config, so a
+        # change from the settings page survives a restart.
+        from app.core.database import SessionLocal
+        from app.services import site_settings as _site_settings
+
+        try:
+            async with SessionLocal() as session:
+                await _site_settings.apply_stored(session, settings)
+        except Exception:  # noqa: BLE001 - a missing table on first boot must not stop the app
+            logger.warning("Could not load saved site settings; using .env values.")
         if not email_worker.worker_available():
             if settings.mail_enabled and not settings.email_configured:
                 logger.warning("Email is enabled but SMTP is not fully configured; the worker will not start.")
@@ -100,7 +110,7 @@ def create_app() -> FastAPI:
     app.include_router(member_social.router)
     app.include_router(leaderboard.router)
     app.include_router(public_profile.router)
-    app.include_router(admin_email.router)
+    app.include_router(admin_settings.router)
     app.include_router(mail_log.router)
     app.include_router(admin_applications.router)
     app.include_router(admin_contributions.router)

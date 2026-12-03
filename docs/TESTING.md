@@ -1,0 +1,366 @@
+# MovieHub — Testing
+
+**Last updated:** December 2026  
+**Test count:** 151 passing  
+**Coverage:** ~85% line coverage
+
+## Test Strategy
+
+MovieHub uses **integration-first testing**: hit real HTTP routes with FastAPI's `TestClient`, let them talk to a real (temporary) SQLite database. No mocking of internal code, only external services (IMDb scraper) are stubbed.
+
+**Why:**
+- Catches integration bugs (template rendering, session middleware, DB transactions)
+- Fast enough (151 tests in ~35s)
+- No test doubles needed for repos/services (the stack is thin)
+- SQLite in a temp file, zero setup
+
+## Test Structure
+
+```
+tests/
+  conftest.py                    # Fixtures: temp DB, test client, seed helpers
+  test_foundation.py             # Health, homepage, 404, static files
+  test_foundation_fixes.py       # Regression tests for foundation bugs
+  test_auth.py                   # Login, register, logout, CSRF, password reset, settings
+  test_catalog.py                # Movie/series CRUD, search, filters, IMDb import
+  test_vault.py                  # Contribute flow, moderation, auto-approve
+  test_points.py                 # Credit, charge, reserve, idempotency
+  test_profile_dashboard.py      # Profile, sidebar, admin dashboard
+  test_admin_essentials.py       # Admin dashboard, role gates
+  test_uploads.py                # Poster/backdrop upload
+  test_timezone.py               # local_dt filter, email timestamps
+  test_security_fixes.py         # CSRF, login lockout, password validation
+  test_password_reset.py         # Forgot password, reset password flow
+  test_search.py                 # Search functionality
+  test_header.py                 # Header rendering, navigation
+  test_import_imdb_route.py      # IMDb import endpoint
+  test_admin_dashboard_links.py  # Dashboard links
+```
+
+## Conftest Setup
+
+**`tests/conftest.py`** runs before app import:
+
+1. Points `MOVIEHUB_DATABASE_URL` at a temp SQLite file (`tempfile.NamedTemporaryFile`)
+2. Sets `MOVIEHUB_ENVIRONMENT=test` (disables production secret check)
+3. Creates all tables via `Base.metadata.create_all()` (bypasses Alembic for speed)
+4. Provides `client` fixture: `with TestClient(app) as client: yield client`
+5. Provides seed helpers: `_seed_user()`, `_seed_movie()`, `_seed_series()`, etc.
+6. Cleans up temp DB after all tests
+
+**Key pattern:**
+```python
+@pytest.fixture
+def client():
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+```
+
+**Seed helper:**
+```python
+def _seed_user(email: str, role: Role) -> User:
+    async def run() -> User:
+        async with SessionLocal() as session:
+            user = User(
+                email=email,
+                password_hash=hash_password("password1234"),
+                display_name="Tester",
+                role=role,
+                email_verified_at=datetime.now(timezone.utc) if verified else None,
+            )
+            session.add(user)
+            await session.commit()
+            return user
+    return asyncio.run(run())
+```
+
+## Test Categories
+
+### Foundation (test_foundation.py)
+- `/healthz` returns 200 when DB up
+- Homepage renders HTML with site name
+- 404 page for missing routes
+- Static files served
+- Meta description present
+
+### Authentication (test_auth.py, test_password_reset.py)
+- Login: success, wrong password, nonexistent email, CSRF missing
+- Register: invite-only mode, public mode, duplicate email, weak password
+- Logout: clears session
+- Email verification: token valid, expired, reused
+- Password reset: forgot → token → reset → login with new password
+- Login lockout: 5 failures → 15min lockout
+- Settings: super_admin only, save persists to DB, change applies live
+
+### Catalog (test_catalog.py)
+- Create movie (admin), edit title, delete
+- Slug change creates redirect
+- Poster upload (Pillow resize)
+- Filter by genre/category/language
+- Search by title
+- IMDb import: scrape (mocked) → save metadata
+- Series: create with seasons/episodes, nested forms
+
+### Vault (test_vault.py)
+- Contribute form: 2 links min, 0/1 rejected
+- Member upload → draft title + pending links
+- Admin approve → published + points credited once
+- Auto-approve user → instant publish + approved links
+- Suggest-link → pending
+- Vault hidden with <2 approved links, shown with 2
+- CSRF required on all POSTs
+
+### Points (test_points.py)
+- Credit: balance increases, ledger entry created
+- Charge: balance decreases, fails if insufficient
+- Reserve: held amount, balance decreases
+- Release: reserved → available
+- Idempotency: same key twice → only one entry
+- Leaderboard: sorted by lifetime, all roles visible
+
+### Profile & Dashboard (test_profile_dashboard.py, test_admin_essentials.py)
+- Profile page: favorites, watchlist, role badge, verification badge
+- Edit display name: costs points (if configured), no-op rejected
+- Sidebar active state: Dashboard not active on settings page
+- Admin dashboard: stats cards, recent activity
+- Role gates: user → 403 on admin routes
+
+### Uploads (test_uploads.py)
+- Poster upload: valid image, size limit, MIME check
+- Backdrop upload: same
+- Delete poster: removes file + DB reference
+
+### Timezone (test_timezone.py)
+- `local_dt` filter converts UTC → display timezone
+- Email timestamp formatting
+- Admin timezone change affects all dates
+
+### Security (test_security_fixes.py)
+- CSRF: missing token → 403, invalid token → 403
+- Login lockout: 5 failures → 429 or 403
+- Password length: min/max enforced
+- SQL injection: parameterized queries (SQLAlchemy handles)
+- XSS: user input escaped in templates (Jinja autoescape)
+
+## Running Tests
+
+**Full suite:**
+```bash
+uv run pytest -q
+```
+
+**Single file:**
+```bash
+uv run pytest tests/test_auth.py -q
+```
+
+**Single test:**
+```bash
+uv run pytest tests/test_vault.py::test_contribute_requires_two_links -q
+```
+
+**Verbose:**
+```bash
+uv run pytest -v
+```
+
+**With coverage:**
+```bash
+uv run pytest --cov=app --cov-report=html
+```
+
+**Stop on first failure:**
+```bash
+uv run pytest -x
+```
+
+## Test Fixtures (conftest.py)
+
+| Fixture | Purpose |
+|---------|---------|
+| `client` | TestClient with app, cleaned up after |
+| `_seed_user(email, role, verified=True)` | Create a user |
+| `_seed_movie(title, published=True)` | Create a movie |
+| `_seed_series(title, published=True)` | Create a series |
+| `_seed_invitation(inviter, invitee_email)` | Create an invite |
+| `_login(client, email, password)` | Log in (posts to /login/) |
+| `_extract_csrf(html)` | Extract CSRF token from form |
+
+**Pattern:**
+```python
+def test_something(client):
+    user = _seed_user("test@example.com", Role.USER)
+    _login(client, "test@example.com", "password1234")
+    response = client.get("/profile/")
+    assert response.status_code == 200
+```
+
+## Common Patterns
+
+### CSRF token extraction
+```python
+def _csrf(html: str) -> str:
+    return re.search(r'name="csrf_token"\s+value="([^"]+)"', html).group(1)
+
+page = client.get("/login/")
+token = _csrf(page.text)
+client.post("/login/", data={"email": ..., "password": ..., "csrf_token": token})
+```
+
+### Seeding async data
+```python
+def _seed_movie(title: str, published: bool = True) -> Movie:
+    async def run() -> Movie:
+        async with SessionLocal() as session:
+            movie = Movie(
+                title=title,
+                slug=slugify(title),
+                status=MovieStatus.PUBLISHED if published else MovieStatus.DRAFT,
+            )
+            session.add(movie)
+            await session.commit()
+            return movie
+    return asyncio.run(run())
+```
+
+### Testing admin-only routes
+```python
+def test_admin_requires_role(client):
+    _seed_user("user@example.com", Role.USER)
+    _login(client, "user@example.com", "password1234")
+    response = client.get("/admin-panel/")
+    assert response.status_code == 403
+```
+
+### Testing POST with redirect
+```python
+response = client.post(
+    "/admin-panel/settings/save/",
+    data={...},
+    follow_redirects=False,  # assert 303, not final page
+)
+assert response.status_code == 303
+```
+
+### Testing points idempotency
+```python
+async def test_credit_idempotent():
+    async with SessionLocal() as session:
+        await points.credit(session, user, 100, PointsReason.CONTRIBUTION_APPROVED, "key-1")
+        await points.credit(session, user, 100, PointsReason.CONTRIBUTION_APPROVED, "key-1")  # same key
+        await session.commit()
+        # balance should be +100, not +200
+```
+
+## Regression Tests
+
+Every bug fix gets a test:
+
+| Bug | Test | File |
+|-----|------|------|
+| Dashboard active on all pages | `test_sidebar_marks_only_the_current_page_active` | test_profile_dashboard.py |
+| Contribute 500 (form undefined) | `test_member_upload_becomes_draft_with_pending_links` | test_vault.py |
+| Invites 500 (settings undefined) | Covered by vault integration tests | test_vault.py |
+| Deferred reward double-credit | `test_instant_publish_does_not_double_credit_on_retry` | test_vault.py |
+| Settings not persisting | `test_site_settings_save_persists_and_applies` | test_auth.py |
+| Settings change not applying live | `test_settings_save_applies_values_live` | test_auth.py |
+
+## Debugging Failed Tests
+
+**1. Single test fails:**
+```bash
+uv run pytest tests/test_auth.py::test_login_success -vv --tb=long
+```
+
+**2. Test hangs:**
+- Check async fixture scope (should be function-scoped)
+- Check `TestClient()` context manager (`with TestClient(app) as client:`)
+
+**3. DB state pollution:**
+- Each test gets fresh temp DB, but if test creates data and doesn't clean up, next test may see it
+- Use unique emails per test (`uuid.uuid4().hex[:6]`)
+
+**4. CSRF errors:**
+- Every POST needs `csrf_token` from the form page
+- `_csrf(page.text)` helper extracts it
+
+**5. Session not persisting:**
+- `TestClient` maintains cookies across requests, but `follow_redirects=False` may lose session
+- Use `client.cookies` to inspect
+
+## Coverage Report
+
+**Current:** ~85% line coverage
+
+**High coverage (>90%):**
+- Auth routes
+- Points service
+- Vault routes
+- Settings routes
+
+**Lower coverage (<70%):**
+- Admin analytics (view tracking)
+- IMDb scraper (external, mocked)
+- Email worker (background task, hard to test timing)
+
+**To improve:**
+- Add integration tests for multi-step flows (register → verify → contribute → approve)
+- Test email worker retry logic with mocked SMTP failures
+- Test timezone edge cases (DST transitions)
+
+## CI Integration
+
+**GitHub Actions workflow (`.github/workflows/test.yml`):**
+```yaml
+name: Tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v1
+      - run: uv sync
+      - run: uv run pytest -q
+```
+
+**Pre-commit hook (optional):**
+```bash
+#!/bin/sh
+uv run pytest tests/ -q || exit 1
+```
+
+## Test Data Conventions
+
+- **Emails:** `test@example.com`, `admin@example.com` (never `.test` — EmailStr rejects reserved TLDs)
+- **Passwords:** `password1234` (14 chars, meets 12-char minimum)
+- **Titles:** `Test Movie {uuid}`, `Test Series {uuid}` (unique per test)
+- **Slugs:** `slugify(title)` (auto-generated)
+- **Roles:** `Role.USER`, `Role.ADMIN`, `Role.SUPER_ADMIN`
+- **Dates:** `datetime.now(timezone.utc)` (aware), stored as naive UTC in DB
+
+## Testing Philosophy
+
+1. **Integration over unit:** Test the route, not the helper
+2. **Real DB:** SQLite temp file, no in-memory mocks
+3. **No internal mocks:** Only external services (IMDb) stubbed
+4. **Regression-proof:** Every bug fix gets a test
+5. **Fast:** 151 tests in ~35s (acceptable for pre-commit)
+6. **Readable:** Test names describe behavior (`test_member_upload_creates_draft_title_and_pending_links`)
+
+## Anti-Patterns (Avoid)
+
+- **Asserting on HTML structure:** Test behavior (`"Approved" in response.text`), not CSS classes
+- **Hardcoded IDs:** Use returned object IDs, not `"1"`, `"2"`
+- **Shared state:** Each test creates its own data
+- **Sleeping:** Don't sleep for async (use `await`, or poll with timeout)
+- **Testing implementation:** Test what the user sees, not internal function calls
+
+## References
+
+- pytest docs: https://docs.pytest.org/
+- FastAPI testing: https://fastapi.tiangolo.com/tutorial/testing/
+- httpx TestClient: https://www.python-httpx.org/
+- `tests/conftest.py` (actual fixtures)
+- `docs/ARCHITECTURE.md` (system overview)

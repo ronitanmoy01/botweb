@@ -24,7 +24,7 @@ from app.models.catalog import Movie, MovieStatus, Series
 from app.models.community import Contribution, ContributionStatus, Invitation, InvitationStatus
 from app.models.user import Role, User
 from app.models.vault import VaultLink, VaultStatus
-from app.services import invitations, points, vault
+from app.services import invitations, points, site_settings, vault
 from app.services.admin_log import log_action
 from app.services.media import slugify, unique_slug
 from app.services.validation import safe_url
@@ -81,19 +81,29 @@ async def create_invite(
     if user is None:
         return RedirectResponse("/login/", status_code=303)
 
-    settings = get_settings()
     email = email.strip().lower()
+    # The invite cost is a site setting; when unset it falls back to .env.
+    cost = int(
+        await site_settings.get_value(
+            session, site_settings.POINTS_PER_INVITED_MEMBER,
+            str(get_settings().points_per_invited_member),
+        )
+    )
     errors: list[str] = []
     if not email or "@" not in email:
         errors.append("Enter the email address you want to invite.")
-    elif not points.can_invite(user, settings.points_per_invited_member):
-        errors.append(
-            f"You need at least {settings.points_per_invited_member:,} available points to create an invitation."
-        )
+    elif not points.can_invite(user, cost):
+        errors.append(f"You need at least {cost:,} available points to create an invitation.")
 
+    expiry = int(
+        await site_settings.get_value(
+            session, site_settings.INVITATION_EXPIRY_HOURS,
+            str(get_settings().invitation_expiry_hours),
+        )
+    )
     code = ""
     if not errors:
-        created = await invitations.create_invitation(session, user, email, cost=settings.points_per_invited_member)
+        created = await invitations.create_invitation(session, user, email, cost=cost, expiry_hours=expiry)
         if created is None:
             errors.append("You cannot afford an invitation right now.")
         else:
@@ -107,6 +117,7 @@ async def create_invite(
     # Send the invitation email directly instead of showing a page with the link
     from app.services.email import enqueue_email
 
+    settings = get_settings()
     invite_url = f"{settings.app_base_url.rstrip('/')}/register/?invite={code}"
     await enqueue_email(
         session,
@@ -180,6 +191,14 @@ async def contribute_form(
     """The one upload path for movies and series, with their downloads links."""
     if user is None:
         return RedirectResponse("/login/", status_code=303)
+    if user.email_verified_at is None:
+        # Only verified members may contribute, so a brand-new account that has
+        # not clicked its verification link sees why instead of a dead form.
+        return _render(
+            request, "member/contribute.html", "Contribute", status_code=403,
+            errors=["Verify your email before contributing. Check your inbox for the link, or resend it from your profile."],
+            instant=False, min_links=_MIN_LINKS, form={},
+        )
     return _render(
         request, "member/contribute.html", "Contribute",
         instant=vault.publishes_instantly(user),
@@ -208,6 +227,15 @@ async def submit_contribution(
     check_csrf(request, csrf_token)
     if user is None:
         return RedirectResponse("/login/", status_code=303)
+    if user.email_verified_at is None:
+        # POST is guarded too, so a stale form or a direct submit cannot bypass
+        # the verified-only rule the form already enforces on GET.
+        return _render(
+            request, "member/contribute.html", "Contribute", status_code=403,
+            errors=["Verify your email before contributing. Check your inbox for the link, or resend it from your profile."],
+            instant=False, min_links=_MIN_LINKS,
+            form={"kind": kind, "imdb_url": imdb_url, "link_labels": link_labels, "link_urls": link_urls},
+        )
 
     if kind not in ("movie", "series"):
         kind = "movie"

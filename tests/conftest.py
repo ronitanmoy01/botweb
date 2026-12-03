@@ -9,6 +9,8 @@ _test_dir = Path(tempfile.mkdtemp(prefix="moviehub-tests-"))
 os.environ["MOVIEHUB_ENVIRONMENT"] = "test"
 os.environ["MOVIEHUB_DATABASE_URL"] = f"sqlite+aiosqlite:///{(_test_dir / 'test.db').as_posix()}"
 os.environ.pop("MOVIEHUB_SECRET_KEY", None)
+# Pin registration to its default so tests do not depend on the developer's .env.
+os.environ["MOVIEHUB_REGISTRATION_MODE"] = "invite_only"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -38,6 +40,7 @@ def _isolate_state():
     from app.models.catalog import Movie, Series
     from app.models.community import Invitation, RegistrationApplication
     from app.models.email import EmailOutbox
+    from app.models.site_settings import SiteSetting
     from app.models.user import User
     from app.models.vault import VaultLink
 
@@ -54,6 +57,7 @@ def _isolate_state():
             await session.execute(delete(EmailOutbox))
             await session.execute(delete(RegistrationApplication))
             await session.execute(delete(Invitation))
+            await session.execute(delete(SiteSetting))
             await session.execute(delete(VaultLink))
             await session.execute(delete(User))
             await session.commit()

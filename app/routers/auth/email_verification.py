@@ -19,7 +19,7 @@ from app.core.templating import format_local_dt, templates
 from app.dependencies.auth import check_csrf, get_csrf_token, get_current_user
 from app.models.tokens import EmailVerificationToken
 from app.models.user import User
-from app.services import tokens
+from app.services import invitations, tokens
 from app.services.admin_log import log_action
 from app.services.email import enqueue_email
 
@@ -55,6 +55,7 @@ async def verify_email(
     await tokens.consume_token(session, EmailVerificationToken, row)
     # Only one outstanding verification link should survive the click.
     await tokens.invalidate_except(session, EmailVerificationToken, user.id, row.id)
+    await invitations.pay_pending_invite_rewards(session, user)
     log_action(session, user, "email.verified", target=user.email)
     await session.commit()
     return _render(request, _DONE, "Email verified")

@@ -32,7 +32,9 @@ def new_invite_code() -> tuple[str, str]:
     return raw, tokens.hash_token(raw)
 
 
-async def create_invitation(session: AsyncSession, inviter: User, email: str, *, cost: int) -> tuple[Invitation, str] | None:
+async def create_invitation(
+    session: AsyncSession, inviter: User, email: str, *, cost: int, expiry_hours: int | None = None
+) -> tuple[Invitation, str] | None:
     """Reserve ``cost`` points and return ``(invitation, raw_code)``.
 
     The raw code is returned alongside the row because it exists in exactly one
@@ -48,7 +50,7 @@ async def create_invitation(session: AsyncSession, inviter: User, email: str, *,
         invited_by=inviter.id,
         invitee_email=email,
         points_reserved=cost,
-        expires_at=_utcnow() + timedelta(hours=settings.invitation_expiry_hours),
+        expires_at=_utcnow() + timedelta(hours=expiry_hours if expiry_hours is not None else settings.invitation_expiry_hours),
     )
     session.add(invite)
     await session.flush()  # allocate the row id before it is referenced by the ledger
@@ -120,3 +122,36 @@ async def release_invitation(session: AsyncSession, invite: Invitation, *, revok
         reference_type="invitation", reference_id=invite.id,
     )
     await session.flush()
+
+
+async def pay_pending_invite_rewards(session: AsyncSession, member: User) -> int:
+    """Pay any invitation rewards owed to the inviter(s) of ``member``.
+
+    Called when a member's email becomes verified. A reward was held at approval
+    (``reward_amount``) and is credited only now, idempotently, so an account
+    that never confirms its email never earns anyone a referral bonus. Returns
+    the number of rewards paid.
+    """
+    invites = (
+        await session.scalars(
+            select(Invitation).where(
+                Invitation.invitee_email == member.email,
+                Invitation.reward_amount.is_not(None),
+            )
+        )
+    ).all()
+    paid = 0
+    for invite in invites:
+        amount = int(invite.reward_amount)
+        invite.reward_amount = None  # paid; the idempotency key prevents double-credit
+        inviter = await session.get(User, invite.invited_by)
+        if inviter is None or amount <= 0:
+            continue
+        await points.credit(
+            session, inviter, amount, PointsReason.INVITEE_JOINED,
+            f"invitation:reward:{invite.id}",
+            reference_type="invitation", reference_id=invite.id,
+        )
+        paid += 1
+    await session.flush()
+    return paid

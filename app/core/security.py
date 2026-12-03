@@ -5,7 +5,7 @@ from collections import defaultdict, deque
 
 from pwdlib import PasswordHash
 
-from app.core.config import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
+from app.core.config import get_settings
 
 _hasher = PasswordHash.recommended()  # Argon2id
 # Verified against when the email is unknown, so response timing doesn't reveal which emails exist.
@@ -50,8 +50,9 @@ def csrf_matches(sent: str, expected: str) -> bool:
 
 
 def password_problem(password: str) -> str | None:
-    if len(password) < MIN_PASSWORD_LENGTH:
-        return f"Password must be at least {MIN_PASSWORD_LENGTH} characters."
-    if len(password) > MAX_PASSWORD_LENGTH:
-        return f"Password must be at most {MAX_PASSWORD_LENGTH} characters."
+    settings = get_settings()
+    if len(password) < settings.password_min_length:
+        return f"Password must be at least {settings.password_min_length} characters."
+    if len(password) > settings.password_max_length:
+        return f"Password must be at most {settings.password_max_length} characters."
     return None

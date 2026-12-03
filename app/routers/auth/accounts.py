@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
+from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.security import (
     DUMMY_PASSWORD_HASH,
@@ -19,7 +20,7 @@ from app.core.security import (
 from app.core.templating import format_local_dt, templates
 from app.dependencies.auth import SESSION_USER_KEY, check_csrf, get_csrf_token
 from app.models.user import User
-from app.services import invitations, tokens
+from app.services import invitations, site_settings, tokens
 
 router = APIRouter(include_in_schema=False)
 _EMAIL = TypeAdapter(EmailStr)
@@ -78,21 +79,28 @@ async def login_submit(
 
 @router.get("/register/")
 async def register_form(request: Request, invite: str = Query(""), session: AsyncSession = Depends(get_session)) -> Response:
-    # Registration is invite-only. Without a valid invitation, show the closed page;
-    # with one, pre-fill the form and remember the code in the session for the POST.
+    # With an invite code, pre-fill the form and remember it for the POST. In
+    # invite-only mode a valid code is mandatory; in open mode the form is
+    # always available and the code is optional.
+    # The mode is whatever the admin set in the panel, else the .env default.
+    mode = await site_settings.get_value(
+        session, site_settings.REGISTRATION_MODE, get_settings().registration_mode
+    )
     invite = invite.strip()
-    if not invite:
-        return _render(request, "auth/register_closed.html", "Create account")
-    row = await invitations.find_pending_invitation(session, invite)
-    if row is None:
+    row = await invitations.find_pending_invitation(session, invite) if invite else None
+    if invite and row is None:
         return _render(
             request, "auth/register_closed.html", "Create account", status_code=400,
             errors=["That invitation is invalid or has already been used."],
         )
+    if not invite and mode == site_settings.MODE_INVITE_ONLY:
+        return _render(request, "auth/register_closed.html", "Create account")
+
     request.session[INVITE_SESSION_KEY] = invite
     return _render(
         request, "auth/register.html", "Create account",
-        invite=row.invitee_email, invite_code=invite,
+        invite=row.invitee_email if row else None, invite_code=invite or None,
+        registration_mode=mode,
     )
 
 
@@ -117,11 +125,15 @@ async def register_submit(
     if problem := password_problem(password):
         errors.append(problem)
 
-    # An invitation is mandatory; the code comes from the form or from the session
-    # the GET handler stored when the invite link was opened.
+    # The code comes from the form or from the session the GET handler stored when
+    # the invite link was opened. It is only mandatory while the site is
+    # invite-only; in open mode sign-up needs no invitation at all.
+    mode = await site_settings.get_value(
+        session, site_settings.REGISTRATION_MODE, get_settings().registration_mode
+    )
     code = invite.strip() or request.session.get(INVITE_SESSION_KEY, "")
-    invite_row = await invitations.find_pending_invitation(session, code, email)
-    if invite_row is None:
+    invite_row = await invitations.find_pending_invitation(session, code, email) if code else None
+    if invite_row is None and mode == site_settings.MODE_INVITE_ONLY:
         errors.append("A valid invitation is required to create an account.")
 
     # Same wording for "taken" and other failures, so the form can't be used to find which emails have accounts.
@@ -144,7 +156,7 @@ async def register_submit(
         email=email,
         display_name=display_name.strip()[:100],
         password_hash=hash_password(password),
-        invite_id=invite_row.id,
+        invite_id=invite_row.id if invite_row else None,
     )
     session.add(app)
     try:

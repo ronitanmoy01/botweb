@@ -10,6 +10,7 @@ from app.models.community import (
 )
 from app.models.email import EmailOutbox
 from app.models.redirect import SlugRedirect
+from app.models.site_settings import SiteSetting
 from app.models.tokens import EmailVerificationToken, PasswordResetToken
 from app.models.user import User
 from app.models.vault import VaultLink

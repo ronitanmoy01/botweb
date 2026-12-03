@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ page_title ~ " · " if page_title }}{{ site_name }}{% endblock %}</title>
+  {% block head %}{% endblock %}
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ink: "#0F1015",
+            surface: "#181A22",
+            card: "#20232D",
+            raise: "#282C38",
+            accent: "#E50914"
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <link rel="stylesheet" href="{{ url_for('static', path='css/app.css') }}">
+</head>
+<body class="h-full bg-ink font-sans text-white antialiased">
+  <div class="flex h-full">
+
+    {% include "admin/partials/sidebar.html" %}
+
+    <div class="flex min-w-0 flex-1 flex-col">
+      <header class="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-3 border-b border-white/5 bg-surface/95 px-6 backdrop-blur">
+        <button id="admin-sidebar-toggle" type="button" class="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-white/5 hover:text-gray-200 md:flex" aria-label="Toggle sidebar" aria-expanded="true">
+          <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="10" cy="4" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="10" cy="16" r="1.6"/></svg>
+        </button>
+        <h1 class="min-w-0 flex-1 truncate text-base font-medium text-gray-300">{{ page_title or "Admin" }}</h1>
+        <div class="flex shrink-0 items-center gap-3">
+          <a href="/" class="rounded-lg border border-white/10 px-3 py-1.5 text-sm text-gray-300 hover:bg-white/5">View site</a>
+          <div class="flex items-center gap-2">
+            <span class="text-sm text-gray-400">{{ current_user.display_name or current_user.email.split('@')[0] if current_user else '' }}</span>
+            <span class="rounded bg-white/5 px-2 py-0.5 text-xs text-gray-400">{{ current_user.role.replace('_', ' ')|title if current_user else '' }}</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="flex-1 overflow-y-auto p-6 lg:p-8">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <script>
+    // Toggle the sidebar from the three-dot button. The choice persists per browser.
+    (function () {
+      var aside = document.getElementById('admin-sidebar');
+      var btn = document.getElementById('admin-sidebar-toggle');
+      if (!aside || !btn) return;
+      var KEY = 'moviehub_admin_sidebar_collapsed';
+      var collapsed = false;
+      try { collapsed = localStorage.getItem(KEY) === '1'; } catch (e) {}
+      function apply() {
+        aside.style.display = collapsed ? 'none' : '';
+        btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      }
+      function save() { try { localStorage.setItem(KEY, collapsed ? '1' : '0'); } catch (e) {} }
+      // The mobile drawer handles phones, so only honour the saved choice on desktop.
+      if (collapsed && !window.matchMedia('(min-width: 768px)').matches) collapsed = false;
+      apply();
+      btn.addEventListener('click', function () { collapsed = !collapsed; apply(); save(); });
+    })();
+  </script>
+</body>
+</html>

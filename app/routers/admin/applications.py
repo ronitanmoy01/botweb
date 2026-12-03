@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.security import hash_password
 from app.core.templating import format_local_dt, templates
@@ -25,7 +26,7 @@ from app.models.community import (
     RegistrationApplication,
 )
 from app.models.user import Role, User
-from app.services import invitations, points, tokens
+from app.services import invitations, points, site_settings, tokens
 from app.services.admin_log import log_action
 from app.services.email import enqueue_email
 
@@ -99,26 +100,34 @@ async def approve_application(
 
     # If the applicant used an invitation, finalise it: the charge is accepted, the
     # reserve is released, and the row is closed so it can never be refunded twice.
+    # The inviter's *reward* is deferred until the invitee verifies their email,
+    # so a referral cannot be farmed by accounts that never confirm the address.
     invite = await session.get(Invitation, app.invite_id) if app.invite_id else None
     if invite is not None and invite.invited_by:
         amount = invite.points_reserved
         invite.status = InvitationStatus.ACCEPTED
         invite.accepted_at = invite.accepted_at or _now()
         invite.points_reserved = 0
+        # The reward is owed, but only paid once the invitee verifies their email.
+        invite.reward_amount = amount
         inviter = await session.get(User, invite.invited_by)
         if inviter is not None and amount:
             inviter.points_reserved = max(0, int(inviter.points_reserved) - amount)
-            # The inviter earns the cost back once the invitee actually joins, so a
-            # successful invite costs nothing and builds reputation — same as the
-            # invitation service's own accept path.
-            await points.credit(
-                session, inviter, amount, PointsReason.INVITEE_JOINED,
-                f"invitation:reward:{invite.id}",
-                reference_type="invitation", reference_id=invite.id,
-            )
 
     log_action(session, admin, "application.approved", target=app.email)
-    await _queue_verification(session, user)
+    # Email verification is a site setting; when it is off, the account is
+    # verified the moment it is created so the member can sign in immediately.
+    require = await site_settings.get_value(
+        session,
+        site_settings.REQUIRE_EMAIL_VERIFICATION,
+        "true" if get_settings().require_email_verification else "false",
+    )
+    if require == "true":
+        await _queue_verification(session, user)
+    else:
+        user.email_verified_at = _now()
+        # No verification step to wait for, so any referral reward is owed now.
+        await invitations.pay_pending_invite_rewards(session, user)
     await session.commit()
     request.session["flash_message"] = f"Approved {app.email}."
     return RedirectResponse(_URL, status_code=303)
