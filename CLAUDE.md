@@ -39,7 +39,7 @@ Visit `http://localhost:8000` and log in with your super admin credentials.
 | **Frontend** | Jinja2 SSR, HTMX, Tailwind CSS CDN | No build step, no Node |
 | **Auth** | Argon2id, session-based | 14-day expiry, CSRF on every POST, login lockout after 5 failures |
 | **Email** | aiosmtplib + background worker | Retry with exponential backoff, DB-backed outbox |
-| **Testing** | pytest, integration-first | 151 tests (~35s), ~85% coverage, temp SQLite per test |
+| **Testing** | pytest, integration-first | 154 tests (~40s), ~85% coverage, temp SQLite per test |
 
 **Key architectural choices:**
 - **Async everywhere:** No sync DB calls, no thread pools
@@ -118,8 +118,13 @@ botweb/
 - **History page:** `/points/` shows every add/deduction with reason, note, and running balance
 
 ### 5. Community Features
+- **Ratings system:** 10-100 scale (any integer value), auto-approved, users can update their rating
+- **Community rating:** Average of all user ratings, displayed in header with 🍿 icon and vote count
+- **Rating modal:** Click-to-open modal with rating slider and list of all user ratings with progress bars
+- **User rating persistence:** Slider defaults to user's existing rating (not 50)
+- **Comments:** Paginated display (20 visible, "Show more" button for additional comments)
+- **Comment moderation:** Admin approval queue with hide/delete actions
 - **Favorites & watchlist** for movies/series
-- **Reviews & comments** with admin moderation
 - **Public member profiles** with contribution history and points
 - **Editable display name** (free or point-charged per settings)
 - **Invitations:** Members spend points to invite others, earn reward when invitee verifies

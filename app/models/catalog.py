@@ -203,6 +203,8 @@ class Comment(Base):
     series_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("series.id", ondelete="CASCADE"), index=True, default=None)
     parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comments.id", ondelete="CASCADE"), default=None)
     is_approved: Mapped[bool] = mapped_column(default=False, server_default="0", index=True)
+    is_hidden: Mapped[bool] = mapped_column(default=False, server_default="0", index=True)
+    moderation_note: Mapped[str] = mapped_column(String(500), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -246,6 +248,8 @@ class Review(Base):
     title: Mapped[str] = mapped_column(String(200))
     content: Mapped[str] = mapped_column(Text)
     is_approved: Mapped[bool] = mapped_column(default=False, server_default="0", index=True)
+    is_hidden: Mapped[bool] = mapped_column(default=False, server_default="0", index=True)
+    moderation_note: Mapped[str] = mapped_column(String(500), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 

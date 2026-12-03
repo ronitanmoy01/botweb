@@ -1,3 +1,5 @@
+import uuid
+
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
@@ -21,7 +23,7 @@ async def social_context(session: AsyncSession, user: User | None, kind: str, it
     reviews = (
         await session.scalars(
             select(Review)
-            .where(getattr(Review, fk) == item.id, Review.is_approved.is_(True))
+            .where(getattr(Review, fk) == item.id, Review.is_approved.is_(True), Review.is_hidden.is_(False))
             .options(selectinload(Review.author))
             .order_by(Review.created_at.desc())
         )
@@ -29,16 +31,36 @@ async def social_context(session: AsyncSession, user: User | None, kind: str, it
     comments = (
         await session.scalars(
             select(Comment)
-            .where(getattr(Comment, fk) == item.id, Comment.is_approved.is_(True))
+            .where(getattr(Comment, fk) == item.id, Comment.is_approved.is_(True), Comment.is_hidden.is_(False))
             .options(selectinload(Comment.author))
             .order_by(Comment.created_at.desc())
         )
     ).all()
+
+    # Calculate community rating (average of all reviews)
+    community_rating = 0
+    community_votes = len(reviews)
+    if community_votes > 0:
+        community_rating = round(sum(r.rating for r in reviews) / community_votes)
+
     is_favorite = in_watchlist = False
+    user_rating = None
     if user:
         is_favorite = await _has(session, Favorite, user, fk, item)
         in_watchlist = await _has(session, Watchlist, user, fk, item)
-    return {"reviews": reviews, "comments": comments, "is_favorite": is_favorite, "in_watchlist": in_watchlist}
+        existing = await session.scalar(select(Review).where(Review.user_id == user.id, getattr(Review, fk) == item.id))
+        if existing:
+            user_rating = int(existing.rating)
+
+    return {
+        "reviews": reviews,
+        "comments": comments,
+        "is_favorite": is_favorite,
+        "in_watchlist": in_watchlist,
+        "community_rating": community_rating,
+        "community_votes": community_votes,
+        "user_rating": user_rating,
+    }
 
 
 async def _has(session: AsyncSession, model, user: User, fk: str, item) -> bool:
@@ -54,7 +76,8 @@ def _back(kind: str, slug: str) -> str:
     return f"/{kind}/{slug}/"
 
 
-async def _submit_review(request: Request, session: AsyncSession, user: User, kind: str, slug: str, rating: str, title: str, content: str, csrf_token: str):
+async def _submit_review(request: Request, session: AsyncSession, user: User, kind: str, slug: str, rating: str, csrf_token: str):
+    """Submit a rating (no title or content needed)."""
     check_csrf(request, csrf_token)
     item = await _published(session, kind, slug)
     if item is None:
@@ -63,17 +86,27 @@ async def _submit_review(request: Request, session: AsyncSession, user: User, ki
         score = float(rating)
     except ValueError:
         score = 0.0
-    title, content = title.strip(), content.strip()
-    if not 1 <= score <= 10 or not title or not content or len(title) > _TITLE_MAX or len(content) > _CONTENT_MAX:
-        request.session["flash_message"] = "Review needs a rating from 1 to 10, a title and some text (title up to 200 characters)."
+    if not 10 <= score <= 100:
+        request.session["flash_message"] = "Rating must be between 10 and 100%."
         return RedirectResponse(_back(kind, slug), status_code=303)
-    session.add(Review(user_id=user.id, **{f"{kind}_id": item.id}, rating=score, title=title, content=content, is_approved=False))
+
+    # Check if user already rated this item
+    existing = await session.scalar(
+        select(Review).where(Review.user_id == user.id, getattr(Review, f"{kind}_id") == item.id)
+    )
+    if existing:
+        # Update existing rating
+        existing.rating = score
+    else:
+        # Create new rating
+        session.add(Review(user_id=user.id, **{f"{kind}_id": item.id}, rating=score, title="", content="", is_approved=True))
+
     await session.commit()
-    request.session["flash_message"] = "Thanks! Your review will appear after moderation."
+    request.session["flash_message"] = "Rating submitted!"
     return RedirectResponse(_back(kind, slug), status_code=303)
 
 
-async def _submit_comment(request: Request, session: AsyncSession, user: User, kind: str, slug: str, content: str, csrf_token: str):
+async def _submit_comment(request: Request, session: AsyncSession, user: User, kind: str, slug: str, content: str, csrf_token: str, next_url: str = ""):
     check_csrf(request, csrf_token)
     item = await _published(session, kind, slug)
     if item is None:
@@ -81,43 +114,105 @@ async def _submit_comment(request: Request, session: AsyncSession, user: User, k
     content = content.strip()
     if not content or len(content) > _CONTENT_MAX:
         request.session["flash_message"] = f"Comment must be between 1 and {_CONTENT_MAX} characters."
-        return RedirectResponse(_back(kind, slug), status_code=303)
+        return RedirectResponse(next_url or _back(kind, slug), status_code=303)
     session.add(Comment(author_id=user.id, content=content, is_approved=False, **{f"{kind}_id": item.id}))
     await session.commit()
     request.session["flash_message"] = "Thanks! Your comment will appear after moderation."
-    return RedirectResponse(_back(kind, slug), status_code=303)
+    return RedirectResponse(next_url or _back(kind, slug), status_code=303)
 
 
-@router.post("/movie/{slug}/reviews/", response_model=None)
-async def movie_review_add(
+@router.post("/ratings/{review_id}/delete/", response_model=None)
+async def delete_review(
     request: Request,
-    slug: str,
-    rating: str = Form(""),
-    title: str = Form(""),
-    content: str = Form(""),
+    review_id: uuid.UUID,
+    next: str = Form(""),
     csrf_token: str = Form(""),
     user: User | None = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     if not user:
         return RedirectResponse("/login/", status_code=303)
-    return await _submit_review(request, session, user, "movie", slug, rating, title, content, csrf_token)
+    check_csrf(request, csrf_token)
+    review = await session.get(Review, review_id)
+    if review and review.user_id == user.id:
+        await session.delete(review)
+        await session.commit()
+        request.session["flash_message"] = "Rating deleted."
+    return RedirectResponse(next or "/profile/", status_code=303)
 
 
-@router.post("/series/{slug}/reviews/", response_model=None)
-async def series_review_add(
+@router.post("/comments/{comment_id}/edit/", response_model=None)
+async def edit_comment(
     request: Request,
-    slug: str,
-    rating: str = Form(""),
-    title: str = Form(""),
+    comment_id: uuid.UUID,
     content: str = Form(""),
+    next: str = Form(""),
     csrf_token: str = Form(""),
     user: User | None = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     if not user:
         return RedirectResponse("/login/", status_code=303)
-    return await _submit_review(request, session, user, "series", slug, rating, title, content, csrf_token)
+    check_csrf(request, csrf_token)
+    comment = await session.get(Comment, comment_id)
+    if not comment or comment.author_id != user.id:
+        return RedirectResponse("/", status_code=303)
+    content = content.strip()
+    if not content or len(content) > _CONTENT_MAX:
+        request.session["flash_message"] = f"Comment must be between 1 and {_CONTENT_MAX} characters."
+        return RedirectResponse(next or "/profile/", status_code=303)
+    comment.content = content
+    await session.commit()
+    request.session["flash_message"] = "Comment updated."
+    return RedirectResponse(next or "/profile/", status_code=303)
+
+
+@router.post("/comments/{comment_id}/delete/", response_model=None)
+async def delete_comment(
+    request: Request,
+    comment_id: uuid.UUID,
+    next: str = Form(""),
+    csrf_token: str = Form(""),
+    user: User | None = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    if not user:
+        return RedirectResponse("/login/", status_code=303)
+    check_csrf(request, csrf_token)
+    comment = await session.get(Comment, comment_id)
+    if comment and comment.author_id == user.id:
+        await session.delete(comment)
+        await session.commit()
+        request.session["flash_message"] = "Comment deleted."
+    return RedirectResponse(next or "/profile/", status_code=303)
+
+
+@router.post("/movie/{slug}/rate/", response_model=None)
+async def movie_rate_add(
+    request: Request,
+    slug: str,
+    rating: str = Form(""),
+    csrf_token: str = Form(""),
+    user: User | None = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    if not user:
+        return RedirectResponse("/login/", status_code=303)
+    return await _submit_review(request, session, user, "movie", slug, rating, csrf_token)
+
+
+@router.post("/series/{slug}/rate/", response_model=None)
+async def series_rate_add(
+    request: Request,
+    slug: str,
+    rating: str = Form(""),
+    csrf_token: str = Form(""),
+    user: User | None = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    if not user:
+        return RedirectResponse("/login/", status_code=303)
+    return await _submit_review(request, session, user, "series", slug, rating, csrf_token)
 
 
 @router.post("/movie/{slug}/comments/", response_model=None)
@@ -125,13 +220,14 @@ async def movie_comment_add(
     request: Request,
     slug: str,
     content: str = Form(""),
+    next: str = Form(""),
     csrf_token: str = Form(""),
     user: User | None = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     if not user:
         return RedirectResponse("/login/", status_code=303)
-    return await _submit_comment(request, session, user, "movie", slug, content, csrf_token)
+    return await _submit_comment(request, session, user, "movie", slug, content, csrf_token, next)
 
 
 @router.post("/series/{slug}/comments/", response_model=None)
@@ -139,10 +235,11 @@ async def series_comment_add(
     request: Request,
     slug: str,
     content: str = Form(""),
+    next: str = Form(""),
     csrf_token: str = Form(""),
     user: User | None = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     if not user:
         return RedirectResponse("/login/", status_code=303)
-    return await _submit_comment(request, session, user, "series", slug, content, csrf_token)
+    return await _submit_comment(request, session, user, "series", slug, content, csrf_token, next)

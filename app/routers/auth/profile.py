@@ -112,6 +112,15 @@ async def profile(
         )
     ).all()
 
+    recent_comments = (
+        await session.scalars(
+            select(Comment)
+            .where(Comment.author_id == user.id)
+            .order_by(Comment.created_at.desc())
+            .limit(3)
+        )
+    ).all()
+
     return templates.TemplateResponse(
         request,
         "auth/profile.html",
@@ -126,6 +135,7 @@ async def profile(
             "comments_count": comments_count,
             "recent_favorites": recent_favorites,
             "recent_reviews": recent_reviews,
+            "recent_comments": recent_comments,
             # Points are the community currency; the profile is where a member checks them.
             "level": reputation.level_for_user(user),
             "level_progress": reputation.level_progress(user),

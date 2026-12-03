@@ -118,6 +118,18 @@ async def vault_list(
             )
         return out
 
+    # Group pending links by title so admin sees all links at once
+    pending_decorated = await _decorate(pending)
+    grouped: dict[tuple, list] = {}
+    for row in pending_decorated:
+        title_id = row["link"].movie_id or row["link"].series_id
+        key = (title_id, row["title"], row["kind"])
+        if key not in grouped:
+            grouped[key] = []
+        grouped[key].append(row)
+
+    pending_groups = [{"title": k[1], "kind": k[2], "title_id": k[0], "links": v} for k, v in grouped.items()]
+
     return templates.TemplateResponse(
         request,
         "admin/vault.html",
@@ -125,7 +137,7 @@ async def vault_list(
             "page_title": "Secure Vault",
             "actor": admin,
             "csrf_token": get_csrf_token(request),
-            "pending": await _decorate(pending),
+            "pending_groups": pending_groups,
             "approved": await _decorate(approved),
             "rejected": await _decorate(rejected),
             "flash_message": request.session.pop("flash_message", None),
@@ -202,6 +214,110 @@ async def reject_link(
     log_action(session, admin, "vault.rejected", target=str(link.url)[:255], detail=link.review_note)
     await session.commit()
     request.session["flash_message"] = "Link rejected."
+    return RedirectResponse(_URL, status_code=303)
+
+
+@router.post("/{title_id}/approve-all/", response_model=None)
+async def approve_all_links(
+    request: Request,
+    title_id: uuid.UUID,
+    kind: str = Form("movie"),
+    note: str = Form(""),
+    csrf_token: str = Form(""),
+    admin: User = Depends(require_roles(*_STAFF)),
+    session: AsyncSession = Depends(get_session),
+):
+    """Approve every pending link on a title at once, with an optional note."""
+    check_csrf(request, csrf_token)
+    model = Series if kind == "series" else Movie
+    item = await session.get(model, title_id)
+    if item is None:
+        request.session["flash_message"] = "That title no longer exists."
+        return RedirectResponse(_URL, status_code=303)
+
+    fk = VaultLink.series_id if kind == "series" else VaultLink.movie_id
+    links = (
+        await session.scalars(
+            select(VaultLink).where(fk == title_id, VaultLink.status == VaultStatus.PENDING)
+        )
+    ).all()
+
+    reward = int(
+        await site_settings.get_value(
+            session, site_settings.POINTS_PER_VAULT_LINK,
+            str(get_settings().points_per_vault_link),
+        )
+    )
+    title_bonus = int(
+        await site_settings.get_value(
+            session, site_settings.POINTS_PER_APPROVED_TITLE,
+            str(get_settings().points_per_approved_title),
+        )
+    )
+    note = note.strip()[:500]
+    for link in links:
+        await vault.approve_link(session, admin, link, reward, note=note)
+
+    if item.status == MovieStatus.DRAFT:
+        item.status = MovieStatus.PUBLISHED
+        item.published_at = _now()
+        await _mark_contribution(session, item.id, admin, title_bonus)
+
+    log_action(session, admin, "vault.approved_all", target=item.title[:255], detail=f"{len(links)} links, note={note[:100]}")
+    await session.commit()
+    request.session["flash_message"] = f"Approved {len(links)} link(s) on “{item.title}”."
+    return RedirectResponse(_URL, status_code=303)
+
+
+@router.post("/{title_id}/reject-all/", response_model=None)
+async def reject_all_links(
+    request: Request,
+    title_id: uuid.UUID,
+    kind: str = Form("movie"),
+    note: str = Form(""),
+    csrf_token: str = Form(""),
+    admin: User = Depends(require_roles(*_STAFF)),
+    session: AsyncSession = Depends(get_session),
+):
+    """Reject every pending link on a title at once, with a required note."""
+    check_csrf(request, csrf_token)
+    note = note.strip()
+    if not note:
+        request.session["flash_message"] = "A reason is required when rejecting."
+        return RedirectResponse(_URL, status_code=303)
+
+    model = Series if kind == "series" else Movie
+    item = await session.get(model, title_id)
+    if item is None:
+        request.session["flash_message"] = "That title no longer exists."
+        return RedirectResponse(_URL, status_code=303)
+
+    fk = VaultLink.series_id if kind == "series" else VaultLink.movie_id
+    links = (
+        await session.scalars(
+            select(VaultLink).where(fk == title_id, VaultLink.status == VaultStatus.PENDING)
+        )
+    ).all()
+
+    for link in links:
+        await vault.reject_link(session, admin, link, note=note[:500])
+
+    # Reject the matching pending contribution too.
+    pending = (
+        await session.scalars(select(Contribution).where(Contribution.status == ContributionStatus.PENDING))
+    ).all()
+    for row in pending:
+        payload = json.loads(row.payload or "{}")
+        if payload.get("movie_id") == str(title_id) or payload.get("series_id") == str(title_id):
+            row.status = ContributionStatus.REJECTED
+            row.reviewed_by = admin.id
+            row.review_note = note[:500]
+            row.reviewed_at = _now()
+            break
+
+    log_action(session, admin, "vault.rejected_all", target=item.title[:255], detail=f"{len(links)} links, note={note[:100]}")
+    await session.commit()
+    request.session["flash_message"] = f"Rejected {len(links)} link(s) on “{item.title}”."
     return RedirectResponse(_URL, status_code=303)
 
 

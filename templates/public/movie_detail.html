@@ -52,6 +52,14 @@
         {% if movie.imdb_votes %}
         <span class="text-sm text-gray-400">({{ "{:,}".format(movie.imdb_votes) }} votes)</span>
         {% endif %}
+        {% if community_rating and community_votes > 0 %}
+        <button onclick="document.getElementById('rating-modal').classList.remove('hidden')"
+                class="flex items-center gap-2 rounded-full bg-cyan-500/10 px-4 py-1.5 border border-cyan-400/20 hover:bg-cyan-500/15 cursor-pointer transition-colors">
+          <span class="text-xl">🍿</span>
+          <span class="text-lg font-bold text-cyan-400">{{ community_rating }}</span>
+          <span class="text-xs text-gray-500">({{ community_votes }})</span>
+        </button>
+        {% endif %}
         {% if movie.metascore %}
         <span class="rounded bg-green-600 px-2 py-1 text-sm font-bold">{{ movie.metascore }} Metascore</span>
         {% endif %}
@@ -119,9 +127,79 @@
 
       {% set kind = 'movie' %}
       {% set item = movie %}
+
+      {# Vault must appear BEFORE ratings/comments #}
+      {% include "components/vault.html" %}
+
       {% include "components/social.html" %}
     </div>
   </div>
-  {% include "components/vault.html" %}
+
+  {# Rating Modal #}
+  <div id="rating-modal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4" onclick="if(event.target === this) this.classList.add('hidden')">
+    <div class="bg-surface rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto border border-white/10" onclick="event.stopPropagation()">
+      <div class="sticky top-0 bg-surface border-b border-white/10 px-6 py-4 flex items-center justify-between">
+        <h3 class="text-xl font-bold">Rate & View Ratings</h3>
+        <button onclick="document.getElementById('rating-modal').classList.add('hidden')" class="text-gray-400 hover:text-white">
+          <svg class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-6">
+        {% if current_user %}
+        <div id="rating-form-section">
+          <h4 class="text-sm font-semibold text-gray-400 mb-4">Your Rating (Out of 100)</h4>
+          <form method="post" action="/movie/{{ movie.slug }}/rate/">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="space-y-4">
+              <input type="range" name="rating" min="10" max="100" step="1" value="{{ user_rating or 50 }}"
+                     oninput="document.getElementById('rating-value').textContent = this.value"
+                     class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-accent">
+              <div class="text-center text-3xl font-bold text-accent" id="rating-value">{{ user_rating or 50 }}</div>
+              <div class="flex gap-3">
+                <button type="submit" class="flex-1 rounded bg-accent px-5 py-2.5 text-sm font-semibold hover:opacity-90">RATE</button>
+                <button type="button" onclick="document.getElementById('rating-form-section').classList.add('hidden'); document.getElementById('ratings-list-section').classList.remove('hidden')" class="flex-1 rounded border border-white/20 px-5 py-2.5 text-sm font-semibold hover:bg-white/5">VIEW RATINGS</button>
+              </div>
+            </div>
+          </form>
+        </div>
+        {% else %}
+        <div class="text-center py-8">
+          <p class="text-gray-400 mb-4">Log in to rate this movie</p>
+          <a href="/login/" class="inline-block rounded bg-accent px-6 py-2.5 text-sm font-semibold hover:opacity-90">Log In</a>
+        </div>
+        {% endif %}
+
+        <div id="ratings-list-section" class="hidden border-t border-white/10 pt-6">
+          <div class="flex items-center justify-between mb-4">
+            <h4 class="text-sm font-semibold text-gray-400">User Ratings</h4>
+            {% if current_user %}
+            <button onclick="document.getElementById('ratings-list-section').classList.add('hidden'); document.getElementById('rating-form-section').classList.remove('hidden')" class="text-xs text-cyan-400 hover:underline">← Back to Rate</button>
+            {% endif %}
+          </div>
+          <div class="space-y-3 max-h-96 overflow-y-auto">
+            {% for review in reviews %}
+            <div class="flex items-center gap-3 p-3 rounded bg-card/30">
+              <div class="text-sm text-purple-400 font-medium w-32 shrink-0">
+                {{ review.author.display_name or review.author.email.split('@')[0] }}
+                {% if review.author.role in ['super_admin', 'admin'] %}
+                <span class="ml-1 text-xs text-red-400">●</span>
+                {% endif %}
+              </div>
+              <div class="flex-1">
+                <div class="bg-gray-700 rounded-full h-2 overflow-hidden">
+                  <div class="bg-accent h-full transition-all" style="width: {{ review.rating|int }}%"></div>
+                </div>
+              </div>
+              <div class="text-lg font-bold text-accent w-12 text-right">{{ review.rating|int }}</div>
+            </div>
+            {% else %}
+            <p class="text-sm text-gray-400 text-center py-8">No ratings yet. Be the first!</p>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 </section>
 {% endblock %}

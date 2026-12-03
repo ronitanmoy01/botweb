@@ -207,15 +207,75 @@
               </span>
             </div>
             <p class="mt-2 text-xs text-gray-300 line-clamp-2">{{ review.content }}</p>
-            <p class="mt-2 text-xs text-gray-500">{{ (review.created_at|local_dt).strftime('%b %d, %Y') }}</p>
+            <div class="mt-2 flex items-center justify-between">
+              <p class="text-xs text-gray-500">{{ (review.created_at|local_dt).strftime('%b %d, %Y') }}</p>
+              <div class="flex gap-3 text-xs">
+                <button onclick="document.getElementById('edit-review-{{ review.id }}').classList.toggle('hidden')" class="text-cyan-400 hover:underline">Edit</button>
+                <form method="post" action="/reviews/{{ review.id }}/delete/" class="inline" onsubmit="return confirm('Delete this review?')">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button type="submit" class="text-red-400 hover:underline">Delete</button>
+                </form>
+              </div>
+            </div>
             {% if not review.is_approved %}
             <span class="mt-2 inline-block text-xs rounded-full bg-yellow-500/20 px-2 py-0.5 text-yellow-400">Pending approval</span>
             {% endif %}
+            <div id="edit-review-{{ review.id }}" class="hidden mt-3 p-3 bg-surface rounded border border-white/10">
+              <form method="post" action="/reviews/{{ review.id }}/edit/" class="space-y-2">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div class="flex gap-2">
+                  <select name="rating" required class="rounded border border-white/10 bg-card px-2 py-1 text-xs text-white">
+                    {% for n in range(10, 0, -1) %}<option value="{{ n }}" {% if n == review.rating|int %}selected{% endif %}>{{ n }} / 10</option>{% endfor %}
+                  </select>
+                  <input type="text" name="title" value="{{ review.title }}" maxlength="200" required placeholder="Title" class="flex-1 rounded border border-white/10 bg-card px-2 py-1 text-xs text-white">
+                </div>
+                <textarea name="content" rows="2" maxlength="2000" required class="w-full rounded border border-white/10 bg-card px-2 py-1 text-xs text-white">{{ review.content }}</textarea>
+                <button type="submit" class="rounded bg-accent px-3 py-1 text-xs font-semibold hover:opacity-90">Save</button>
+              </form>
+            </div>
           </div>
           {% endfor %}
         </div>
         {% else %}
         <p class="mt-4 text-sm text-gray-400">No reviews yet. Share your thoughts on movies and series!</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Recent Comments -->
+    <div>
+      <div class="rounded-lg bg-card border border-white/10 p-6">
+        <h2 class="text-xl font-bold">Recent Comments</h2>
+        {% if recent_comments %}
+        <div class="mt-4 space-y-4">
+          {% for comment in recent_comments %}
+          <div class="rounded-lg border border-white/10 p-3">
+            <p class="text-xs text-gray-300">{{ comment.content }}</p>
+            <div class="mt-2 flex items-center justify-between">
+              <p class="text-xs text-gray-500">{{ (comment.created_at|local_dt).strftime('%b %d, %Y') }}</p>
+              <div class="flex gap-3 text-xs">
+                <button onclick="document.getElementById('edit-comment-{{ comment.id }}').classList.toggle('hidden')" class="text-cyan-400 hover:underline">Edit</button>
+                <form method="post" action="/comments/{{ comment.id }}/delete/" class="inline" onsubmit="return confirm('Delete this comment?')">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button type="submit" class="text-red-400 hover:underline">Delete</button>
+                </form>
+              </div>
+            </div>
+            {% if not comment.is_approved %}
+            <span class="mt-2 inline-block text-xs rounded-full bg-yellow-500/20 px-2 py-0.5 text-yellow-400">Pending approval</span>
+            {% endif %}
+            <div id="edit-comment-{{ comment.id }}" class="hidden mt-3 p-3 bg-surface rounded border border-white/10">
+              <form method="post" action="/comments/{{ comment.id }}/edit/" class="space-y-2">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <textarea name="content" rows="2" maxlength="2000" required class="w-full rounded border border-white/10 bg-card px-2 py-1 text-xs text-white">{{ comment.content }}</textarea>
+                <button type="submit" class="rounded bg-accent px-3 py-1 text-xs font-semibold hover:opacity-90">Save</button>
+              </form>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="mt-4 text-sm text-gray-400">No comments yet. Join the conversation!</p>
         {% endif %}
       </div>
     </div>
