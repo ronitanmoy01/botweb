@@ -113,7 +113,7 @@
     <div class="rounded-lg bg-card border border-white/10 p-6">
       <div class="flex items-center justify-between">
         <div>
-          <p class="text-sm text-gray-400">Reviews</p>
+          <p class="text-sm text-gray-400">Ratings</p>
           <p class="mt-2 text-3xl font-bold">{{ reviews_count }}</p>
         </div>
         <div class="rounded-full bg-yellow-500/20 p-3">
@@ -191,53 +191,36 @@
       </div>
     </div>
 
-    <!-- Recent Reviews -->
+    <!-- Recent Ratings -->
     <div>
       <div class="rounded-lg bg-card border border-white/10 p-6">
-        <h2 class="text-xl font-bold">Recent Reviews</h2>
+        <h2 class="text-xl font-bold">Recent Ratings</h2>
         {% if recent_reviews %}
-        <div class="mt-4 space-y-4">
+        <div class="mt-4 space-y-3">
           {% for review in recent_reviews %}
           <div class="rounded-lg border border-white/10 p-3">
             <div class="flex items-center justify-between">
-              <p class="font-semibold text-sm truncate">{{ review.title }}</p>
-              <span class="ml-2 flex items-center gap-1 text-xs text-accent">
-                <svg class="h-3 w-3 fill-current" viewBox="0 0 20 20"><path d="M10 15l-5.878 3.09 1.123-6.545L.489 6.91l6.572-.955L10 0l2.939 5.955 6.572.955-4.756 4.635 1.123 6.545z"/></svg>
-                {{ review.rating }}
-              </span>
-            </div>
-            <p class="mt-2 text-xs text-gray-300 line-clamp-2">{{ review.content }}</p>
-            <div class="mt-2 flex items-center justify-between">
-              <p class="text-xs text-gray-500">{{ (review.created_at|local_dt).strftime('%b %d, %Y') }}</p>
-              <div class="flex gap-3 text-xs">
-                <button onclick="document.getElementById('edit-review-{{ review.id }}').classList.toggle('hidden')" class="text-cyan-400 hover:underline">Edit</button>
-                <form method="post" action="/reviews/{{ review.id }}/delete/" class="inline" onsubmit="return confirm('Delete this review?')">
+              <div class="flex-1">
+                {% if review.movie_id %}
+                <a href="/movie/{{ review.movie.slug }}/" class="font-semibold text-sm hover:text-cyan-400">{{ review.movie.title }}</a>
+                {% elif review.series_id %}
+                <a href="/series/{{ review.series.slug }}/" class="font-semibold text-sm hover:text-cyan-400">{{ review.series.title }}</a>
+                {% endif %}
+                <p class="text-xs text-gray-500 mt-1">{{ (review.created_at|local_dt).strftime('%b %d, %Y') }}</p>
+              </div>
+              <div class="flex items-center gap-3">
+                <span class="text-2xl font-bold text-cyan-400">{{ review.rating|int }}</span>
+                <form method="post" action="/ratings/{{ review.id }}/delete/" class="inline" onsubmit="return confirm('Delete this rating?')">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                  <button type="submit" class="text-red-400 hover:underline">Delete</button>
+                  <button type="submit" class="text-xs text-red-400 hover:underline">Delete</button>
                 </form>
               </div>
-            </div>
-            {% if not review.is_approved %}
-            <span class="mt-2 inline-block text-xs rounded-full bg-yellow-500/20 px-2 py-0.5 text-yellow-400">Pending approval</span>
-            {% endif %}
-            <div id="edit-review-{{ review.id }}" class="hidden mt-3 p-3 bg-surface rounded border border-white/10">
-              <form method="post" action="/reviews/{{ review.id }}/edit/" class="space-y-2">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <div class="flex gap-2">
-                  <select name="rating" required class="rounded border border-white/10 bg-card px-2 py-1 text-xs text-white">
-                    {% for n in range(10, 0, -1) %}<option value="{{ n }}" {% if n == review.rating|int %}selected{% endif %}>{{ n }} / 10</option>{% endfor %}
-                  </select>
-                  <input type="text" name="title" value="{{ review.title }}" maxlength="200" required placeholder="Title" class="flex-1 rounded border border-white/10 bg-card px-2 py-1 text-xs text-white">
-                </div>
-                <textarea name="content" rows="2" maxlength="2000" required class="w-full rounded border border-white/10 bg-card px-2 py-1 text-xs text-white">{{ review.content }}</textarea>
-                <button type="submit" class="rounded bg-accent px-3 py-1 text-xs font-semibold hover:opacity-90">Save</button>
-              </form>
             </div>
           </div>
           {% endfor %}
         </div>
         {% else %}
-        <p class="mt-4 text-sm text-gray-400">No reviews yet. Share your thoughts on movies and series!</p>
+        <p class="mt-4 text-sm text-gray-400">No ratings yet.</p>
         {% endif %}
       </div>
     </div>

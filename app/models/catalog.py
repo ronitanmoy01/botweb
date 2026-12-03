@@ -254,3 +254,5 @@ class Review(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
     author: Mapped["User"] = relationship(foreign_keys=[user_id])
+    movie: Mapped["Movie | None"] = relationship(lazy="selectin")
+    series: Mapped["Series | None"] = relationship(lazy="selectin")

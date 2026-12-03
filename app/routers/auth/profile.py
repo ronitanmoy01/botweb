@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
 from app.core.database import get_session
@@ -107,6 +108,7 @@ async def profile(
         await session.scalars(
             select(Review)
             .where(Review.user_id == user.id)
+            .options(selectinload(Review.movie), selectinload(Review.series))
             .order_by(Review.created_at.desc())
             .limit(3)
         )
