@@ -104,15 +104,22 @@ async def approve_application(
     # so a referral cannot be farmed by accounts that never confirm the address.
     invite = await session.get(Invitation, app.invite_id) if app.invite_id else None
     if invite is not None and invite.invited_by:
-        amount = invite.points_reserved
+        reserved = invite.points_reserved
         invite.status = InvitationStatus.ACCEPTED
         invite.accepted_at = invite.accepted_at or _now()
         invite.points_reserved = 0
-        # The reward is owed, but only paid once the invitee verifies their email.
-        invite.reward_amount = amount
+        # The referral bonus is a separate, configurable reward (not the invite cost)
+        # and is only paid once the invitee verifies their email.
+        reward = int(
+            await site_settings.get_value(
+                session, site_settings.POINTS_PER_VERIFIED_REFERRAL,
+                str(get_settings().points_per_verified_referral),
+            )
+        )
+        invite.reward_amount = max(0, reward)
         inviter = await session.get(User, invite.invited_by)
-        if inviter is not None and amount:
-            inviter.points_reserved = max(0, int(inviter.points_reserved) - amount)
+        if inviter is not None and reserved:
+            inviter.points_reserved = max(0, int(inviter.points_reserved) - reserved)
 
     log_action(session, admin, "application.approved", target=app.email)
     # Email verification is a site setting; when it is off, the account is

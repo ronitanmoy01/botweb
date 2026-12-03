@@ -415,7 +415,8 @@ def test_settings_page_exposes_every_editable_setting(client, admin_user):
     assert page.status_code == 200
     for field in (
         "site_name", "app_base_url", "registration_mode", "require_verification",
-        "min_password_length", "points_per_approved_contribution", "points_per_invited_member",
+        "min_password_length", "points_per_vault_link", "points_per_approved_title",
+        "points_per_invited_member", "points_per_verified_referral",
         "points_per_name_change", "invitation_expiry_hours", "mail_enabled", "smtp_host",
         "smtp_port", "smtp_username", "smtp_password", "mail_from_address",
         "mail_from_name", "support_email",
@@ -436,7 +437,8 @@ def test_settings_save_applies_values_live(client, admin_user):
             data={
                 "site_name": "ReelVault", "app_base_url": "https://reel.example",
                 "registration_mode": "invite_only", "require_verification": "on",
-                "min_password_length": "9", "points_per_approved_contribution": "30",
+                "min_password_length": "9", "points_per_vault_link": "30",
+                "points_per_approved_title": "50", "points_per_verified_referral": "0",
                 "points_per_invited_member": "500", "points_per_name_change": "40",
                 "invitation_expiry_hours": "48", "smtp_host": "smtp.gmail.com",
                 "smtp_port": "587", "smtp_username": "u@example.com",
@@ -476,7 +478,9 @@ def test_site_settings_save_persists_and_applies(client, admin_user):
         data={
             "registration_mode": "public",
             "require_verification": "on",
-            "points_per_approved_contribution": "25",
+            "points_per_vault_link": "25",
+            "points_per_approved_title": "50",
+            "points_per_verified_referral": "0",
             "points_per_invited_member": "1000",
             "invitation_expiry_hours": "72",
             "csrf_token": token,

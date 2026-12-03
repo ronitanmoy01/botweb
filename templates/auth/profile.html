@@ -52,12 +52,8 @@
       <div class="flex items-center gap-3">
         <span class="rounded-full px-3 py-1 text-sm font-semibold" style="background-color:{{ level.color }}22;color:{{ level.color }}">{{ level.name }}</span>
         <div>
-          <p class="text-2xl font-bold text-accent">{{ points_available|default(0) }}</p>
-          <p class="text-xs text-gray-400">available points</p>
-        </div>
-        <div>
-          <p class="text-2xl font-bold">{{ user.points_lifetime|default(0) }}</p>
-          <p class="text-xs text-gray-400">lifetime points</p>
+          <p class="text-2xl font-bold text-accent">{{ user.points_balance|default(0) }}</p>
+          <p class="text-xs text-gray-400">points</p>
         </div>
         {% if user.points_reserved %}
         <div>
@@ -68,6 +64,7 @@
       </div>
       <div class="flex gap-4 text-sm">
         <a href="/my/invites/" class="text-accent hover:underline">My invitations →</a>
+        <a href="/points/" class="text-accent hover:underline">Points history →</a>
         <a href="/my/contributions/" class="text-accent hover:underline">Contribute →</a>
         <a href="/leaderboard/" class="text-accent hover:underline">Leaderboard →</a>
       </div>

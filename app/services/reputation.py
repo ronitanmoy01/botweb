@@ -1,9 +1,7 @@
-"""Lifetime reputation levels. Deliberately hard to earn.
+"""Reputation levels based on active points balance.
 
-Ranks are judged on ``points_lifetime`` — points never drop off — so the
-leaderboard rewards sustained contribution rather than a single lucky burst.
-Thresholds are intentionally high: there is exactly one member per rank at the
-start, and each jump requires several months of approved contributions.
+Ranks are judged on ``points_balance`` — the spendable balance — so members
+are ranked by what they currently have, not lifetime accumulation.
 """
 
 from dataclasses import dataclass
@@ -14,7 +12,7 @@ from app.models.user import User
 @dataclass(frozen=True)
 class Level:
     name: str
-    min_lifetime: int
+    min_points: int
     color: str  # Tailwind-safe hex, used inline in templates
 
 
@@ -29,38 +27,38 @@ _LEVELS = [
 ]
 
 
-def level_for(lifetime_points: int) -> Level:
+def level_for(points: int) -> Level:
     result = _LEVELS[0]
     for level in _LEVELS:
-        if lifetime_points >= level.min_lifetime:
+        if points >= level.min_points:
             result = level
     return result
 
 
 def level_for_user(user: User) -> Level:
-    return level_for(int(user.points_lifetime))
+    return level_for(int(user.points_balance))
 
 
-def next_level(lifetime_points: int) -> Level | None:
+def next_level(points: int) -> Level | None:
     """The next rank above the current one, or None when already Mythic."""
-    current = level_for(lifetime_points)
+    current = level_for(points)
     for level in _LEVELS:
-        if level.min_lifetime > current.min_lifetime:
+        if level.min_points > current.min_points:
             return level
     return None
 
 
 def level_progress(user: User) -> dict:
     """Percentage toward the next rank, for progress bars."""
-    lifetime = int(user.points_lifetime)
-    current = level_for(lifetime)
-    nxt = next_level(lifetime)
+    balance = int(user.points_balance)
+    current = level_for(balance)
+    nxt = next_level(balance)
     if nxt is None:
         return {"pct": 100, "level": current, "next": None, "remaining": 0}
-    span = nxt.min_lifetime - current.min_lifetime
-    done = lifetime - current.min_lifetime
+    span = nxt.min_points - current.min_points
+    done = balance - current.min_points
     pct = max(0, min(100, round(done * 100 / span))) if span > 0 else 100
-    return {"pct": pct, "level": current, "next": nxt, "remaining": max(0, nxt.min_lifetime - lifetime)}
+    return {"pct": pct, "level": current, "next": nxt, "remaining": max(0, nxt.min_points - balance)}
 
 
 def all_levels() -> list[Level]:

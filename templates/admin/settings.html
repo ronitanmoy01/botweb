@@ -64,16 +64,31 @@
       <p class="mt-1 text-sm text-gray-400">Rewards and costs for community actions.</p>
       <div class="mt-4 grid gap-4 sm:grid-cols-2">
         <label class="block">
-          <span class="text-sm text-gray-400">Points per approved contribution</span>
-          <input name="points_per_approved_contribution" type="number" min="0" max="10000"
-                 value="{{ points_per_approved_contribution }}"
+          <span class="text-sm text-gray-400">Points per approved vault link</span>
+          <input name="points_per_vault_link" type="number" min="0" max="10000"
+                 value="{{ points_per_vault_link }}"
                  class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+          <span class="mt-1 block text-xs text-gray-500">Paid for each file/stream link. IMDb links earn nothing.</span>
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">Points per approved title</span>
+          <input name="points_per_approved_title" type="number" min="0" max="10000"
+                 value="{{ points_per_approved_title }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+          <span class="mt-1 block text-xs text-gray-500">Bonus when a movie/series is approved and published.</span>
         </label>
         <label class="block">
           <span class="text-sm text-gray-400">Invitation cost (paid by inviter)</span>
           <input name="points_per_invited_member" type="number" min="0" max="1000000"
                  value="{{ points_per_invited_member }}"
                  class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        </label>
+        <label class="block">
+          <span class="text-sm text-gray-400">Referral reward (paid once invitee verifies)</span>
+          <input name="points_per_verified_referral" type="number" min="0" max="1000000"
+                 value="{{ points_per_verified_referral }}"
+                 class="mt-1 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+          <span class="mt-1 block text-xs text-gray-500">0 = no bonus. Separate from the invitation cost.</span>
         </label>
         <label class="block">
           <span class="text-sm text-gray-400">Invitation expiry (hours)</span>

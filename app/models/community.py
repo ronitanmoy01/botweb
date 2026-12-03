@@ -42,6 +42,7 @@ class PointsReason(StrEnum):
     INVITEE_JOINED = "invitee_joined"
     CONTRIBUTION_REWARD = "contribution_reward"
     NAME_CHANGE = "name_change"
+    MANUAL_ADJUSTMENT = "manual_adjustment"
 
 
 class PointsLedger(Base):
@@ -59,6 +60,8 @@ class PointsLedger(Base):
     delta: Mapped[int] = mapped_column(Integer)
     balance_after: Mapped[int] = mapped_column(Integer)
     reason: Mapped[str] = mapped_column(String(64))
+    # Human note for manual adjustments, shown in the member's points history.
+    note: Mapped[str] = mapped_column(String(255), default="", server_default="")
     reference_type: Mapped[str] = mapped_column(String(32), default="", server_default="")
     reference_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     idempotency_key: Mapped[str] = mapped_column(String(191), unique=True, index=True)

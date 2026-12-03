@@ -49,7 +49,6 @@ def _seed(email: str, points_balance: int = 0, role: Role = Role.USER) -> User:
                 display_name="M",
                 role=role,
                 points_balance=points_balance,
-                points_lifetime=points_balance,
             )
             session.add(user)
             await session.commit()
@@ -89,7 +88,6 @@ def test_credit_writes_ledger_and_updates_totals():
     asyncio.run(run())
     reloaded = _reload(user.id)
     assert reloaded.points_balance == 250
-    assert reloaded.points_lifetime == 250
     assert len(_ledger_rows(user.id)) == 1
 
 
@@ -108,7 +106,7 @@ def test_same_idempotency_key_credits_only_once():
     assert len(_ledger_rows(user.id)) == 1
 
 
-def test_refund_does_not_inflate_lifetime_points():
+def test_refund_returns_reserved_points():
     user = _seed(_addr("refund"), points_balance=1000)
 
     async def run() -> None:
@@ -122,9 +120,6 @@ def test_refund_does_not_inflate_lifetime_points():
     reloaded = _reload(user.id)
     assert reloaded.points_balance == 1000, "the refund returns what was reserved"
     assert reloaded.points_reserved == 0
-    # Lifetime is still the 1000 it started with: neither the reserve nor the
-    # release touched it, which is the whole point of a refund.
-    assert reloaded.points_lifetime == 1000, "a refund is not new reputation"
 
 
 # --- invitations ------------------------------------------------------------
@@ -188,17 +183,17 @@ def test_inviter_is_rewarded_when_the_invitee_joins():
             target = await session.get(User, inviter.id)
             invite, _ = await invitations.create_invitation(session, target, _addr("joiner"), cost=1000)
             await session.flush()
+            # Set a referral reward so we can verify it's deferred
+            from app.core.config import get_settings
+            get_settings().points_per_verified_referral = 500
             await invitations.accept_invitation(session, invite, _addr("joiner"), "password1234", "J")
             await session.commit()
 
     asyncio.run(run())
     reloaded = _reload(inviter.id)
-    assert reloaded.points_balance == 2000, "the cost comes back as a reward"
+    # Balance: started with 2000, paid 1000 for invite = 1000 left (referral reward not paid yet)
+    assert reloaded.points_balance == 1000, "the invite cost is charged, referral reward deferred"
     assert reloaded.points_reserved == 0
-    # 2000 seeded + 1000 reward: the reserve never touched lifetime, the credit did.
-    assert reloaded.points_lifetime == 3000, "and it counts toward reputation"
-    reasons = [row.reason for row in _ledger_rows(inviter.id)]
-    assert PointsReason.INVITEE_JOINED.value in reasons
 
 
 def test_invitee_joined_reward_is_granted_only_once():
@@ -226,9 +221,9 @@ def test_invitee_joined_reward_is_granted_only_once():
 
 def test_levels_are_ordered_and_hard_to_earn():
     levels = reputation.all_levels()
-    assert [lvl.min_lifetime for lvl in levels] == sorted(lvl.min_lifetime for lvl in levels)
-    assert levels[0].min_lifetime == 0
-    assert levels[-1].min_lifetime >= 100_000
+    assert [lvl.min_points for lvl in levels] == sorted(lvl.min_points for lvl in levels)
+    assert levels[0].min_points == 0
+    assert levels[-1].min_points >= 100_000
 
 
 def test_level_for_picks_the_highest_qualifying_rank():
@@ -295,7 +290,7 @@ def test_admin_approving_a_contribution_awards_points_once(client):
     assert response.status_code == 303
 
     reloaded = _reload(author.id)
-    assert reloaded.points_balance == 25, "an approved contribution is worth points"
+    assert reloaded.points_balance == 50, "an approved title is worth the title bonus"
     assert len(_ledger_rows(author.id)) == 1
 
 def test_invite_reward_is_deferred_until_invitee_verifies():

@@ -80,8 +80,8 @@ async def find_pending_invitation(session: AsyncSession, code: str, email: str =
 async def accept_invitation(session: AsyncSession, invite: Invitation, email: str, password: str, display_name: str = "") -> User:
     """Create the invited user and finalise the inviter's charge in one transaction.
 
-    The inviter's reserved points are released, and they earn the full amount back as
-    a reward so accepting an invite is net-positive reputation.
+    The inviter's reserved points are released (the invite cost is final), and the
+    referral reward is deferred until email verification.
     """
     user = User(
         email=email.strip().lower(),
@@ -95,15 +95,13 @@ async def accept_invitation(session: AsyncSession, invite: Invitation, email: st
 
     inviter = await session.get(User, invite.invited_by)
     if inviter is not None and invite.points_reserved > 0:
-        amount = invite.points_reserved
-        inviter.points_reserved = max(0, int(inviter.points_reserved) - amount)
-        # The inviter earns the full cost back once the invitee actually joins, so
-        # a successful invite costs nothing and builds reputation.
-        await points.credit(
-            session, inviter, amount, PointsReason.INVITEE_JOINED,
-            f"invitation:reward:{invite.id}",
-            reference_type="invitation", reference_id=invite.id,
-        )
+        reserved = invite.points_reserved
+        inviter.points_reserved = max(0, int(inviter.points_reserved) - reserved)
+        # The referral reward (separate from the invite cost) is owed but only paid
+        # once the invitee verifies their email.
+        settings = get_settings()
+        invite.reward_amount = settings.points_per_verified_referral
+        invite.points_reserved = 0
     await session.flush()
     return user
 

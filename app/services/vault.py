@@ -53,21 +53,28 @@ def parse_links(labels: list[str], urls: list[str]) -> list[tuple[str, str]]:
 
 
 async def approve_link(session: AsyncSession, reviewer: User, link: VaultLink, reward: int, *, note: str = "") -> None:
-    """Approve one link, credit its owner once, and record it as a vault decision."""
+    """Approve one link, credit its owner once, and record it as a vault decision.
+
+    IMDb links earn 0 points (they're metadata), file/stream links earn the configured reward.
+    """
     if link.status == VaultStatus.APPROVED:
         return
+
+    # IMDb links don't earn points (they're just metadata/identity links)
+    actual_reward = 0 if link.kind == VaultKind.IMDB else reward
+
     owner = await session.get(User, link.added_by)
     credited = False
-    if owner is not None and reward > 0:
+    if owner is not None and actual_reward > 0:
         credited = await points.credit(
-            session, owner, reward, PointsReason.CONTRIBUTION_REWARD,
+            session, owner, actual_reward, PointsReason.CONTRIBUTION_REWARD,
             f"vaultlink:reward:{link.id}",
             reference_type="vault_link", reference_id=link.id,
         )
     link.status = VaultStatus.APPROVED
     link.reviewed_by = reviewer.id
     link.reviewed_at = _now()
-    link.points_reward = reward if credited else 0
+    link.points_reward = actual_reward if credited else 0
     link.review_note = note[:500]
 
 

@@ -1,8 +1,7 @@
-"""Leaderboard: the top members by lifetime points, with their reputation level.
+"""Leaderboard: the top members by active points balance, with their reputation level.
 
-Public — anyone can see who contributes the most. The lifetime figure is the
-sort key so a member who earned 1,000 points six months ago still ranks; a
-spendable balance would demote long-standing contributors for using what they earned.
+Public — anyone can see who has the most points. Members are ranked by their
+current spendable balance, so the leaderboard reflects active standing.
 """
 
 from fastapi import APIRouter, Depends, Request

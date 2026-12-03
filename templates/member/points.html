@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="mx-auto max-w-4xl px-4 py-8">
+  <h1 class="text-3xl font-bold">Points History</h1>
+  <p class="mt-2 text-gray-400">Your current balance: <span class="font-semibold text-white">{{ actor.points_balance }}</span> points</p>
+
+  <div class="mt-6 overflow-hidden rounded-lg border border-white/10 bg-card">
+    <table class="w-full">
+      <thead class="border-b border-white/10 bg-surface text-sm text-gray-400">
+        <tr>
+          <th class="px-4 py-3 text-left">Date</th>
+          <th class="px-4 py-3 text-left">Reason</th>
+          <th class="px-4 py-3 text-right">Change</th>
+          <th class="px-4 py-3 text-right">Balance After</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-white/10 text-sm">
+        {% if ledger %}
+          {% for entry in ledger %}
+            <tr class="hover:bg-white/5">
+              <td class="px-4 py-3 text-gray-400">{{ entry.created_at|local_dt }}</td>
+              <td class="px-4 py-3">
+                {% if entry.reason == 'contribution_reward' %}
+                  <span class="text-green-400">Contribution approved</span>
+                {% elif entry.reason == 'invitee_joined' %}
+                  <span class="text-cyan-400">Referral reward</span>
+                {% elif entry.reason == 'invitation_charge' %}
+                  <span class="text-orange-400">Sent invitation</span>
+                {% elif entry.reason == 'invitation_refund' %}
+                  <span class="text-cyan-400">Invitation refunded</span>
+                {% elif entry.reason == 'name_change' %}
+                  <span class="text-purple-400">Display name changed</span>
+                {% elif entry.reason == 'manual_adjustment' %}
+                  <span class="text-yellow-400">Manual adjustment</span>
+                  {% if entry.note %}
+                    <span class="ml-1 text-xs text-gray-400">({{ entry.note }})</span>
+                  {% endif %}
+                {% else %}
+                  <span class="text-gray-400">{{ entry.reason|replace('_', ' ')|title }}</span>
+                {% endif %}
+              </td>
+              <td class="px-4 py-3 text-right font-mono">
+                {% if entry.delta > 0 %}
+                  <span class="text-green-400">+{{ entry.delta }}</span>
+                {% else %}
+                  <span class="text-red-400">{{ entry.delta }}</span>
+                {% endif %}
+              </td>
+              <td class="px-4 py-3 text-right font-mono text-gray-300">{{ entry.balance_after }}</td>
+            </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="4" class="px-4 py-8 text-center text-gray-500">No transactions yet.</td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if ledger|length >= 100 %}
+    <p class="mt-4 text-center text-sm text-gray-500">Showing your 100 most recent transactions.</p>
+  {% endif %}
+</div>
+{% endblock %}

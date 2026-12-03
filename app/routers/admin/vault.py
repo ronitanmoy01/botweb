@@ -19,10 +19,10 @@ from app.core.database import get_session
 from app.core.templating import templates
 from app.dependencies.auth import check_csrf, get_csrf_token, require_roles
 from app.models.catalog import Movie, MovieStatus, Series
-from app.models.community import Contribution, ContributionStatus
+from app.models.community import Contribution, ContributionStatus, PointsReason
 from app.models.user import Role, User
 from app.models.vault import VaultLink, VaultStatus
-from app.services import site_settings, vault
+from app.services import points, site_settings, vault
 from app.services.admin_log import log_action
 from app.services.validation import safe_url
 
@@ -48,7 +48,7 @@ async def _title_of(session: AsyncSession, link: VaultLink) -> tuple[str, str] |
 
 
 async def _mark_contribution(session: AsyncSession, title_id, admin: User, reward: int) -> None:
-    """Mark the /contribute/ row for this title approved, once its links are live.
+    """Mark the /contribute/ row for this title approved and pay its title bonus.
 
     The row is unmatched for hand-added links (the payload only exists for rows the
     contribute flow created), so those simply leave their status alone.
@@ -62,7 +62,16 @@ async def _mark_contribution(session: AsyncSession, title_id, admin: User, rewar
             row.status = ContributionStatus.APPROVED
             row.reviewed_by = admin.id
             row.reviewed_at = _now()
-            row.points_reward = reward
+            author = await session.get(User, row.user_id)
+            credited = 0
+            if author is not None and reward > 0:
+                paid = await points.credit(
+                    session, author, reward, PointsReason.CONTRIBUTION_REWARD,
+                    f"contribution:reward:{row.id}",
+                    reference_type="contribution", reference_id=row.id,
+                )
+                credited = reward if paid else 0
+            row.points_reward = credited
             break
 
 
@@ -140,26 +149,33 @@ async def approve_link(
 
     reward = int(
         await site_settings.get_value(
-            session, site_settings.POINTS_PER_APPROVED_CONTRIBUTION,
-            str(get_settings().points_per_approved_contribution),
+            session, site_settings.POINTS_PER_VAULT_LINK,
+            str(get_settings().points_per_vault_link),
         )
     )
     await vault.approve_link(session, admin, link, reward)
 
     # A link approved on a draft title publishes that title too, and the matching
-    # contribution is marked approved so the member's page is no longer "pending".
+    # contribution is marked approved (paying the separate title bonus) so the
+    # member's page is no longer "pending".
+    title_bonus = int(
+        await site_settings.get_value(
+            session, site_settings.POINTS_PER_APPROVED_TITLE,
+            str(get_settings().points_per_approved_title),
+        )
+    )
     if link.movie_id is not None:
         movie = await session.get(Movie, link.movie_id)
         if movie is not None and movie.status == MovieStatus.DRAFT:
             movie.status = MovieStatus.PUBLISHED
             movie.published_at = _now()
-            await _mark_contribution(session, link.movie_id, admin, reward)
+            await _mark_contribution(session, link.movie_id, admin, title_bonus)
     elif link.series_id is not None:
         series = await session.get(Series, link.series_id)
         if series is not None and series.status == MovieStatus.DRAFT:
             series.status = MovieStatus.PUBLISHED
             series.published_at = _now()
-            await _mark_contribution(session, link.series_id, admin, reward)
+            await _mark_contribution(session, link.series_id, admin, title_bonus)
 
     log_action(session, admin, "vault.approved", target=str(link.url)[:255], detail=f"+{reward} pts")
     await session.commit()

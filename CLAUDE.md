@@ -108,10 +108,14 @@ botweb/
 ### 4. Points & Reputation System
 - **Immutable ledger:** Every transaction logged with idempotency key (retries deduplicated)
 - **Operations:** `credit()`, `charge()`, `reserve()`, `release()` in `app/services/points.py`
-- **Balance tracking:** `users.points_balance` (available), `points_reserved` (held), `points_lifetime` (total earned, leaderboard sort)
-- **Rewards:** Approved contributions, verified invitees (deferred until verification)
-- **Costs:** Sending invites, changing display name (configurable, 0 = free)
-- **Leaderboard:** All roles visible, sorted by lifetime points, with role badges
+- **Balance tracking:** `users.points_balance` (active/spendable), `points_reserved` (held on pending invites)
+- **Per-link reward:** 25 points per approved file/stream vault link (IMDb links earn 0)
+- **Title bonus:** 50 points when a submitted movie/series is approved and published (once per title)
+- **Referral reward:** Configurable, paid to the inviter only after the invitee verifies email
+- **Costs:** Sending invites (1000), changing display name (configurable, 0 = free)
+- **Leaderboard:** All roles visible, sorted by active `points_balance` (spending affects rank)
+- **Levels:** Newcomer (0), Contributor (250), Expert (1,000), Master (5,000), Legend (20,000), Mythic (100,000) — from current balance
+- **History page:** `/points/` shows every add/deduction with reason, note, and running balance
 
 ### 5. Community Features
 - **Favorites & watchlist** for movies/series
@@ -149,7 +153,7 @@ All settings in `/admin-panel/settings/` are stored in the `site_settings` table
 - Site name and base URL
 - Registration mode and verification requirement
 - Minimum password length
-- Points per approved contribution, invite cost, name-change cost, invite expiry
+- Points per vault link (25), title approval (50), verified referral (0), name change (0), invite cost (1000), invite expiry
 - All SMTP values (host, port, username, password, use_ssl, from-address, from-name, support-email, mail-enabled)
 
 **Env-only settings** (require restart, not in admin panel):
@@ -198,7 +202,7 @@ All settings in `/admin-panel/settings/` are stored in the `site_settings` table
 ### Points System Rules
 - **Idempotency required:** Every transaction needs a unique `idempotency_key` (retries deduplicated by DB unique constraint)
 - **Ledger immutable:** No UPDATE/DELETE on `points_ledger`, corrections are new credit/charge rows
-- **Balance tracking:** `users.points_balance` (available), `points_reserved` (held), `points_lifetime` (total earned)
+- **Balance tracking:** `users.points_balance` (active/spendable), `points_reserved` (held on pending invites)
 - **Operations in `app/services/points.py`:**
   - `credit(user, amount, reason, key)` — add points, log entry
   - `charge(user, amount, reason, key)` — subtract, fail if balance insufficient

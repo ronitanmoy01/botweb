@@ -52,7 +52,7 @@ def _no_live_scrape(monkeypatch):
 
 
 def _seed(
-    email: str, role: Role = Role.USER, *, auto_approve: bool = False, lifetime: int = 0, verified: bool = True
+    email: str, role: Role = Role.USER, *, auto_approve: bool = False, points: int = 0, verified: bool = True
 ) -> uuid.UUID:
     async def run() -> uuid.UUID:
         async with SessionLocal() as session:
@@ -63,7 +63,7 @@ def _seed(
                 role=role,
                 is_active=True,
                 can_auto_approve=auto_approve,
-                points_lifetime=lifetime,
+                points_balance=points,
                 # Contribution is gated on verification, so tests that upload
                 # must be verified unless they are testing the gate itself.
                 email_verified_at=datetime.now(timezone.utc).replace(tzinfo=None) if verified else None,
@@ -110,7 +110,7 @@ def _movie_by_title(title: str) -> Movie | None:
 def _lifetime(user_id) -> int:
     async def run() -> int:
         async with SessionLocal() as session:
-            return int((await session.get(User, user_id)).points_lifetime)
+            return int((await session.get(User, user_id)).points_balance)
 
     return asyncio.run(run())
 
@@ -367,18 +367,20 @@ def test_admin_approval_publishes_title_and_awards_points_once(client):
     _login(client, f"mod@{_HOST}")
     queue = client.get("/admin-panel/vault/")
     assert queue.status_code == 200
-    link_id = links[0].id
+    # Approve a real link (not the IMDb link which pays 0)
+    real_link = next(link for link in links if link.kind != "imdb")
     assert client.post(
-        f"/admin-panel/vault/{link_id}/approve/", data={"csrf_token": _csrf(queue.text)}, follow_redirects=False
+        f"/admin-panel/vault/{real_link.id}/approve/", data={"csrf_token": _csrf(queue.text)}, follow_redirects=False
     ).status_code == 303
 
     assert _movie_by_title(_SCRAPED["title"]).status == MovieStatus.PUBLISHED
     lifetime_after = _lifetime(member)
-    assert lifetime_after > lifetime_before  # the reward landed
+    # 25 (link reward) + 50 (title bonus) = 75 points
+    assert lifetime_after == lifetime_before + 75
 
     # A retried approve cannot credit a second time.
     client.post(
-        f"/admin-panel/vault/{link_id}/approve/", data={"csrf_token": _csrf(queue.text)}, follow_redirects=False
+        f"/admin-panel/vault/{real_link.id}/approve/", data={"csrf_token": _csrf(queue.text)}, follow_redirects=False
     )
     assert _lifetime(member) == lifetime_after
 
@@ -669,8 +671,8 @@ def test_vault_shows_two_approved_links_with_adder_name(client):
 # --- leaderboard and profile -------------------------------------------------
 
 def test_leaderboard_includes_admin(client):
-    _seed(f"board@{_HOST}", lifetime=5000)
-    _seed(f"boardadmin@{_HOST}", role=Role.ADMIN, lifetime=5000)
+    _seed(f"board@{_HOST}", points=5000)
+    _seed(f"boardadmin@{_HOST}", role=Role.ADMIN, points=5000)
 
     html = client.get("/leaderboard/").text
     assert "board" in html

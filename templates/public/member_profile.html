@@ -18,14 +18,10 @@
     </div>
   </div>
 
-  <div class="mt-6 grid gap-4 sm:grid-cols-3">
+  <div class="mt-6 grid gap-4 sm:grid-cols-2">
     <div class="rounded-lg bg-card border border-white/10 p-5">
-      <p class="text-sm text-gray-400">Lifetime points</p>
-      <p class="mt-1 text-2xl font-bold text-accent">{{ member.points_lifetime|default(0) }}</p>
-    </div>
-    <div class="rounded-lg bg-card border border-white/10 p-5">
-      <p class="text-sm text-gray-400">Available points</p>
-      <p class="mt-1 text-2xl font-bold">{{ member.points_balance|default(0) }}</p>
+      <p class="text-sm text-gray-400">Points</p>
+      <p class="mt-1 text-2xl font-bold text-accent">{{ member.points_balance|default(0) }}</p>
     </div>
     <div class="rounded-lg bg-card border border-white/10 p-5">
       <p class="text-sm text-gray-400">Approved contributions</p>

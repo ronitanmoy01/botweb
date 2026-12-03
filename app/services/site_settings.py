@@ -13,8 +13,10 @@ from app.models.site_settings import SiteSetting
 # Keys an admin can change from the System settings page.
 REGISTRATION_MODE = "registration_mode"
 REQUIRE_EMAIL_VERIFICATION = "require_email_verification"
-POINTS_PER_APPROVED_CONTRIBUTION = "points_per_approved_contribution"
+POINTS_PER_VAULT_LINK = "points_per_vault_link"
+POINTS_PER_APPROVED_TITLE = "points_per_approved_title"
 POINTS_PER_INVITED_MEMBER = "points_per_invited_member"
+POINTS_PER_VERIFIED_REFERRAL = "points_per_verified_referral"
 INVITATION_EXPIRY_HOURS = "invitation_expiry_hours"
 POINTS_PER_NAME_CHANGE = "points_per_name_change"
 MIN_PASSWORD_LENGTH = "min_password_length"
@@ -56,6 +58,12 @@ _LIVE = {
     SITE_NAME: "site_name",
     APP_BASE_URL: "app_base_url",
     MIN_PASSWORD_LENGTH: "password_min_length",
+    POINTS_PER_VAULT_LINK: "points_per_vault_link",
+    POINTS_PER_APPROVED_TITLE: "points_per_approved_title",
+    POINTS_PER_INVITED_MEMBER: "points_per_invited_member",
+    POINTS_PER_VERIFIED_REFERRAL: "points_per_verified_referral",
+    POINTS_PER_NAME_CHANGE: "points_per_name_change",
+    INVITATION_EXPIRY_HOURS: "invitation_expiry_hours",
     MAIL_ENABLED: "mail_enabled",
     SMTP_HOST: "smtp_host",
     SMTP_PORT: "smtp_port",
@@ -67,7 +75,12 @@ _LIVE = {
     SUPPORT_EMAIL: "support_email",
 }
 _BOOL_KEYS = {MAIL_ENABLED, SMTP_USE_SSL, REQUIRE_EMAIL_VERIFICATION}
-_INT_KEYS = {MIN_PASSWORD_LENGTH, SMTP_PORT}
+_INT_KEYS = {
+    MIN_PASSWORD_LENGTH, SMTP_PORT,
+    POINTS_PER_VAULT_LINK, POINTS_PER_APPROVED_TITLE,
+    POINTS_PER_INVITED_MEMBER, POINTS_PER_VERIFIED_REFERRAL,
+    POINTS_PER_NAME_CHANGE, INVITATION_EXPIRY_HOURS,
+}
 
 
 async def stored_overrides(session: AsyncSession) -> dict[str, str]:

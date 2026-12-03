@@ -54,10 +54,15 @@ class Settings(BaseSettings):
     email_worker_interval_seconds: int = 10
 
     # ---- Points / community ----
-    # How many points each accepted invitation grants, and what the inviter pays.
+    # Points the inviter pays to send an invitation.
     points_per_invited_member: int = 1000
     invitation_expiry_hours: int = 72
-    points_per_approved_contribution: int = 25
+    # Points per approved vault link (file/stream links only; IMDb links pay nothing).
+    points_per_vault_link: int = 25
+    # Points for a submitted movie/series when it is approved and published.
+    points_per_approved_title: int = 50
+    # Points the inviter earns once an invitee verifies their email. 0 = no bonus.
+    points_per_verified_referral: int = 0
     # Points charged to change a display name. 0 keeps it free (the default).
     points_per_name_change: int = 0
     # Resend-verification cooldown, in seconds.

@@ -1,7 +1,7 @@
 """Public member profile: work a member has actually contributed, plus rank.
 
 This is the reputation face of the site — anyone can view it, only no-indexed
-accounts are hidden. It shows lifetime points, the current level, and the leaderboard
+accounts are hidden. It shows active points, the current level, and the leaderboard
 standing so a visitor sees the member's standing without signing in.
 """
 
@@ -27,7 +27,7 @@ async def member_profile(
     if user is None or not user.is_active:
         raise HTTPException(status_code=404, detail="Member not found.")
 
-    rank = await session.scalar(select(func.count(User.id)).where(User.points_lifetime > user.points_lifetime)) + 1
+    rank = await session.scalar(select(func.count(User.id)).where(User.points_balance > user.points_balance)) + 1
     contributions = (
         await session.scalars(select(Contribution).where(Contribution.user_id == user.id, Contribution.status == ContributionStatus.APPROVED))
     ).all()
@@ -41,6 +41,6 @@ async def member_profile(
             "level": reputation.level_for_user(user),
             "rank": rank,
             "approved_contributions": contributions,
-            "no_index": user.role == "user" and user.points_lifetime == 0,
+            "no_index": user.role == "user" and user.points_balance == 0,
         },
     )

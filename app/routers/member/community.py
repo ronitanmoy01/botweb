@@ -21,7 +21,7 @@ from app.core.security import hash_password
 from app.core.templating import templates
 from app.dependencies.auth import check_csrf, get_csrf_token, get_current_user
 from app.models.catalog import Movie, MovieStatus, Series
-from app.models.community import Contribution, ContributionStatus, Invitation, InvitationStatus
+from app.models.community import Contribution, ContributionStatus, Invitation, InvitationStatus, PointsReason
 from app.models.user import Role, User
 from app.models.vault import VaultLink, VaultStatus
 from app.services import invitations, points, site_settings, vault
@@ -327,18 +327,28 @@ async def submit_contribution(
             # once per link. approve_link credits via the idempotency key, so a retry
             # (or a later admin approve) cannot double-pay.
             await session.flush()
-            await vault.approve_link(session, user, link, settings.points_per_approved_contribution)
+            await vault.approve_link(session, user, link, settings.points_per_vault_link)
 
     log_action(session, user, "contribution.submitted", target=str(item.title)[:255], detail=kind)
-    session.add(
-        Contribution(
-            user_id=user.id,
-            title=item.title[:200],
-            payload=json.dumps({"kind": kind, "movie_id": str(item.id) if model is Movie else None, "series_id": str(item.id) if model is Series else None}),
-            status=ContributionStatus.APPROVED if instant else ContributionStatus.PENDING,
-            points_reward=0,
-        )
+    contribution = Contribution(
+        user_id=user.id,
+        title=item.title[:200],
+        payload=json.dumps({"kind": kind, "movie_id": str(item.id) if model is Movie else None, "series_id": str(item.id) if model is Series else None}),
+        status=ContributionStatus.APPROVED if instant else ContributionStatus.PENDING,
+        points_reward=0,
     )
+    session.add(contribution)
+    if instant:
+        # The title bonus is paid once per submission, separately from the per-link
+        # reward, and only when the title actually publishes.
+        await session.flush()
+        bonus = settings.points_per_approved_title
+        if bonus > 0 and await points.credit(
+            session, user, bonus, PointsReason.CONTRIBUTION_REWARD,
+            f"contribution:reward:{contribution.id}",
+            reference_type="contribution", reference_id=contribution.id,
+        ):
+            contribution.points_reward = bonus
     await session.commit()
     request.session["flash_message"] = (
         "Published. Your links are live." if instant

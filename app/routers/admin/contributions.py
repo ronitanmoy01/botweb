@@ -72,8 +72,8 @@ async def approve_contribution(
 
     reward = int(
         await site_settings.get_value(
-            session, site_settings.POINTS_PER_APPROVED_CONTRIBUTION,
-            str(get_settings().points_per_approved_contribution),
+            session, site_settings.POINTS_PER_APPROVED_TITLE,
+            str(get_settings().points_per_approved_title),
         )
     )
     author = await session.get(User, contribution.user_id)

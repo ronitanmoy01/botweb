@@ -27,15 +27,15 @@ FAQ = [
     ),
     (
         "How do points work?",
-        "You earn points for approved uploads and for invitations that turn into a real\naccount. Your available balance is your lifetime total minus points held in a pending\ninvitation. The leaderboard ranks by available points, so spending does not cost you rank\npermanently — it only reflects what you can still spend.",
+        "You earn 25 points for each approved download link you add (IMDb links earn nothing),\nplus 50 points when a movie or series you submitted is approved and published.\nYou can also earn a referral reward when someone you invited verifies their account.\nThe amount for each of these is set by the admins, so it can change over time.\nOpen Points history from the menu to see every add and deduction.",
     ),
     (
         "What are the reputation levels?",
-        "Levels are purely cosmetic ranks earned from your point history: Newcomer, Contributor,\nVeteran, Expert, Legend and Hall of Fame. They show on your profile and the leaderboard\nbut grant no extra permissions.",
+        "Levels are earned from your current points balance: Newcomer (0), Contributor (250),\nExpert (1,000), Master (5,000), Legend (20,000) and Mythic (100,000).\nThey show on your profile and the leaderboard but grant no extra permissions.\nBecause the leaderboard ranks by your current balance, spending points lowers your rank.",
     ),
     (
         "How do invitations work?",
-        "If you have enough available points you can invite someone. The invite link is emailed\ndirectly to the address you enter and expires after 7 days. Points are held while the\ninvitation is pending and released if it expires unused.",
+        "If you have enough points you can invite someone. Sending an invitation costs points\n(the amount is set by the admins) and the invite link is emailed to the address you enter.\nIf the invitee verifies their account you may earn a separate referral reward.\nPoints held for a pending invitation are returned if it expires unused.",
     ),
     (
         "Why is my upload not showing?",

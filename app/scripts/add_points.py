@@ -43,21 +43,23 @@ async def add_points(email: str, amount: int, reason: str) -> str:
             user.points_reserved = old_balance
             fix_note = f" (auto-fixed: freed {freed} over-reserved points)"
 
-        # Now credit the new points
-        key = f"manual:credit:{email}:{amount}:{reason}"
+        # Now credit the new points with a unique timestamp-based key
+        import time
+        key = f"manual:{user.id}:{int(time.time() * 1000000)}"
         credited = await points.credit(
             session,
             user,
             amount,
-            PointsReason.CONTRIBUTION_REWARD,
+            PointsReason.MANUAL_ADJUSTMENT,
             key,
             reference_type="manual",
+            note=reason,
         )
 
         if not credited:
-            # Key was already used, but still commit any fix we made above
+            # Key collision (extremely unlikely), but still commit any fix we made above
             await session.commit()
-            return f"Points already credited with this key (duplicate). No change to balance.{fix_note if fix_note else ''}"
+            return f"Key collision (retry). No change to balance.{fix_note if fix_note else ''}"
 
         await session.commit()
 

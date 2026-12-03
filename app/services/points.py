@@ -1,8 +1,8 @@
-"""Points accounting: every balance change is a ledger row plus a totals update.
+"""Points accounting: every balance change is a ledger row plus a balance update.
 
-The ledger is the source of truth. ``users.points_balance`` / ``points_lifetime``
-are running copies kept in sync by every write so profiles and the leaderboard can
-read them without aggregating. Two rules do all the heavy lifting:
+The ledger is the source of truth. ``users.points_balance`` is the running total
+kept in sync by every write so profiles and the leaderboard can read it without
+aggregating. Two rules do all the heavy lifting:
 
 - ``idempotency_key`` is unique, so a retried request can never double-credit or
   double-charge — the second attempt simply finds the key already used.
@@ -31,20 +31,19 @@ async def _apply(
     *,
     reference_type: str = "",
     reference_id=None,
-    count_lifetime: bool = True,
+    note: str = "",
 ) -> bool:
     """Apply one signed movement. Returns False if the key was already spent."""
     if await session.scalar(select(PointsLedger.id).where(PointsLedger.idempotency_key == idempotency_key)) is not None:
         return False
     user.points_balance = _balance(user) + delta
-    if delta > 0 and count_lifetime:
-        user.points_lifetime = int(user.points_lifetime) + delta
     session.add(
         PointsLedger(
             user_id=user.id,
             delta=delta,
             balance_after=int(user.points_balance),
             reason=reason.value,
+            note=note[:255],
             reference_type=reference_type,
             reference_id=reference_id,
             idempotency_key=idempotency_key,
@@ -81,11 +80,12 @@ async def credit(
     *,
     reference_type: str = "",
     reference_id=None,
+    note: str = "",
 ) -> bool:
     """Credit ``amount``, returning False when the key was already used."""
     if amount <= 0:
         return False
-    return await _apply(session, user, amount, reason, idempotency_key, reference_type=reference_type, reference_id=reference_id)
+    return await _apply(session, user, amount, reason, idempotency_key, reference_type=reference_type, reference_id=reference_id, note=note)
 
 
 async def reserve(
@@ -104,7 +104,7 @@ async def reserve(
         return False
     applied = await _apply(
         session, user, -amount, reason, idempotency_key,
-        reference_type=reference_type, reference_id=reference_id, count_lifetime=False,
+        reference_type=reference_type, reference_id=reference_id,
     )
     if applied:
         user.points_reserved = int(user.points_reserved) + amount
@@ -121,14 +121,13 @@ async def release(
     reference_type: str = "",
     reference_id=None,
 ) -> bool:
-    """Move ``amount`` back from reserved to balance. A refund is not new
-    reputation, so it never increases lifetime points. Returns False when the key
+    """Move ``amount`` back from reserved to balance. Returns False when the key
     is already used."""
     if amount <= 0:
         return False
     applied = await _apply(
         session, user, amount, reason, idempotency_key,
-        reference_type=reference_type, reference_id=reference_id, count_lifetime=False,
+        reference_type=reference_type, reference_id=reference_id,
     )
     if applied:
         user.points_reserved = max(0, int(user.points_reserved) - amount)

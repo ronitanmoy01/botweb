@@ -43,7 +43,7 @@
 
   <div class="mt-6 flex flex-wrap gap-2 text-xs text-gray-500">
     {% for level in levels %}
-    <span class="rounded-full border border-white/10 px-2 py-1" style="color:{{ level.color }}">{{ level.name }} {{ level.min_lifetime }}</span>
+    <span class="rounded-full border border-white/10 px-2 py-1" style="color:{{ level.color }}">{{ level.name }} {{ level.min_points }}</span>
     {% endfor %}
   </div>
   {% else %}

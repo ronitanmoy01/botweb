@@ -12,7 +12,7 @@ from app.routers import health, seo
 from app.routers.admin import analytics as admin_analytics, applications as admin_applications, audit as admin_audit, contributions as admin_contributions, dashboard, mail_log, moderation, movies as admin_movies, series as admin_series, settings as admin_settings, taxonomies as admin_taxonomies, users as admin_users, vault as admin_vault
 from app.routers.auth import accounts, email_verification, password_reset, profile
 from app.routers.community import leaderboard, public_profile
-from app.routers.member import community as member_community, features as member_features, social as member_social
+from app.routers.member import community as member_community, features as member_features, points as member_points, social as member_social
 from app.routers.public import catalog, home, person
 from app.services import email_worker
 
@@ -107,6 +107,7 @@ def create_app() -> FastAPI:
     app.include_router(email_verification.router)
     app.include_router(member_community.router)
     app.include_router(member_features.router)
+    app.include_router(member_points.router)
     app.include_router(member_social.router)
     app.include_router(leaderboard.router)
     app.include_router(public_profile.router)

@@ -36,7 +36,6 @@ class User(Base):
     # columns exist so the profile and leaderboard can read them in one query.
     points_balance: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     points_reserved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    points_lifetime: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Staff-granted permission: contributions and vault links publish without review.
     can_auto_approve: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
