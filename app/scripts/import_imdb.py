@@ -25,7 +25,7 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal, engine
-from app.models.catalog import Country, Genre, Language, Movie, MovieStatus, Series
+from app.models.catalog import Category, Country, Genre, Language, Movie, MovieStatus, Series
 from app.services.media import slugify, unique_slug
 
 V2_PATH = Path(__file__).resolve().parent.parent.parent / "imdb-v2.py"
@@ -223,6 +223,9 @@ async def enrich_title(session, item, data: dict) -> None:
         item.genres = await _tags(session, Genre, data.get("genres") or [])
         item.languages = await _tags(session, Language, data.get("spoken_languages") or [])
         item.countries = await _tags(session, Country, data.get("countries_of_origin") or [])
+        # Auto-create category: Movie → "Movies", Series → "Series"
+        category_name = "Movies" if isinstance(item, Movie) else "Series"
+        item.categories = await _tags(session, Category, [category_name])
 
 
 async def _save_all(items: list[dict]) -> int:

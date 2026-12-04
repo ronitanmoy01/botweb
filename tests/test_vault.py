@@ -239,6 +239,34 @@ def test_series_upload_creates_series(client):
     assert series is not None and series.status == MovieStatus.DRAFT
 
 
+def test_movie_upload_gets_movies_category(client):
+    _seed(f"catm@{_HOST}")
+    _login(client, f"catm@{_HOST}")
+
+    _contribute(client, kind="movie")
+
+    async def run():
+        async with SessionLocal() as session:
+            movie = await session.scalar(select(Movie).where(Movie.title == _SCRAPED["title"]))
+            return [c.name for c in movie.categories] if movie else []
+
+    assert asyncio.run(run()) == ["Movies"]
+
+
+def test_series_upload_gets_series_category(client):
+    _seed(f"cats@{_HOST}")
+    _login(client, f"cats@{_HOST}")
+
+    _contribute(client, kind="series")
+
+    async def run():
+        async with SessionLocal() as session:
+            series = await session.scalar(select(Series).where(Series.title == _SCRAPED["title"]))
+            return [c.name for c in series.categories] if series else []
+
+    assert asyncio.run(run()) == ["Series"]
+
+
 def test_upload_with_too_few_links_is_rejected(client):
     _seed(f"few@{_HOST}")
     _login(client, f"few@{_HOST}")
