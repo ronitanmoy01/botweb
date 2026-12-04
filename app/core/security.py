@@ -13,7 +13,9 @@ DUMMY_PASSWORD_HASH = _hasher.hash(secrets.token_urlsafe(16))
 
 LOGIN_WINDOW_SECONDS = 15 * 60
 LOGIN_MAX_FAILURES = 5
-# shortcut: in-memory and per-process, so lockouts reset on restart and don't span workers; move to a shared store before multi-worker deploys
+# shortcut: in-memory and per-process, so lockouts reset on restart and don't span workers.
+# Multi-worker production deploys should move this to Redis or database-backed storage.
+# Single-worker deploys (the default) are unaffected.
 _login_failures: dict[str, deque[float]] = defaultdict(deque)
 
 

@@ -87,8 +87,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _require_real_secret_in_production(self) -> "Settings":
-        if self.environment == "production" and self.secret_key == DEV_SECRET_KEY:
-            raise ValueError("MOVIEHUB_SECRET_KEY must be set when MOVIEHUB_ENVIRONMENT=production")
+        # Block hardcoded dev secret in all environments except 'test' (where test fixtures may rely on it)
+        if self.environment != "test" and self.secret_key == DEV_SECRET_KEY:
+            raise ValueError(
+                f"MOVIEHUB_SECRET_KEY must be set when MOVIEHUB_ENVIRONMENT={self.environment}. "
+                "Generate one with: uv run python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+            )
         # The Help page support address falls back to the mail-from address so a
         # site needs only one configured mailbox.
         if not self.support_email:

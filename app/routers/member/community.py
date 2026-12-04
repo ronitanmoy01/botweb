@@ -246,6 +246,18 @@ async def submit_contribution(
     if not imdb_url or not imdb_id:
         errors.append("Enter an IMDb link. Use the form https://www.imdb.com/title/tt1234567/.")
 
+    # Check if this IMDb ID was already submitted by looking for the tt-id in existing IMDb vault links
+    if imdb_id:
+        model = Series if kind == "series" else Movie
+        existing = await session.scalar(
+            select(model.id)
+            .join(VaultLink, (VaultLink.movie_id == model.id) if kind == "movie" else (VaultLink.series_id == model.id))
+            .where(VaultLink.url.ilike(f"%{imdb_id}%"))
+            .limit(1)
+        )
+        if existing:
+            errors.append(f"This IMDb title has already been submitted. Search for it in the catalog instead.")
+
     links = _link_rows(link_labels, link_urls)
     if len(links) < _MIN_LINKS:
         errors.append(f"Add at least {_MIN_LINKS} links: the IMDb page and a source link.")

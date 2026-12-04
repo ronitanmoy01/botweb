@@ -74,7 +74,7 @@ async def resend_verification(
     if login_locked(_KEY + user.email):
         return _render(
             request, _PENDING, "Verify email", status_code=429,
-            errors=["You just requested a new link. Please wait a minute before asking again."],
+            errors=["You just requested a new link. Please wait a few minutes before asking again."],
         )
     record_login_failure(_KEY + user.email)
 

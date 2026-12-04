@@ -7,6 +7,7 @@ attacker cannot use response latency to enumerate addresses.
 """
 
 from datetime import datetime, timedelta, timezone
+import asyncio
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse
@@ -75,10 +76,14 @@ async def forgot_password_submit(
     # Always verify against *something* so both paths cost the same time.
     verify_password("0x-not-a-real-password", user.password_hash if user else DUMMY_PASSWORD_HASH)
 
+    settings = get_settings()
     if user is None or not user.is_active:
+        # Equalize the I/O cost of the real path (token insert + email insert + audit +
+        # commit) without writing rows, which would grow the outbox unboundedly.
+        # shortcut: a fixed delay, revisit if the real path's latency changes a lot.
+        await asyncio.sleep(0.05)
         return _render(request, _TEMPLATE, "Forgot password", status_code=200, success=_GENERIC, email=email)
 
-    settings = get_settings()
     raw = await tokens.issue_token(
         session, PasswordResetToken, user.id,
         lifetime=timedelta(minutes=settings.password_reset_token_expire_minutes),

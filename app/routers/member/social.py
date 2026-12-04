@@ -1,4 +1,5 @@
 import uuid
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
@@ -15,6 +16,16 @@ router = APIRouter(include_in_schema=False)
 
 _TITLE_MAX = 200
 _CONTENT_MAX = 2000
+
+
+def _safe_next(value: str) -> str:
+    """Only allow same-site relative paths as redirect targets (blocks open redirects)."""
+    if not value or "\\" in value or any(ord(ch) < 32 for ch in value):
+        return "/"
+    parsed = urlparse(value)
+    if parsed.scheme or parsed.netloc or not value.startswith("/"):
+        return "/"
+    return value
 
 
 async def social_context(session: AsyncSession, user: User | None, kind: str, item) -> dict:
@@ -118,7 +129,7 @@ async def _submit_comment(request: Request, session: AsyncSession, user: User, k
     session.add(Comment(author_id=user.id, content=content, is_approved=False, **{f"{kind}_id": item.id}))
     await session.commit()
     request.session["flash_message"] = "Thanks! Your comment will appear after moderation."
-    return RedirectResponse(next_url or _back(kind, slug), status_code=303)
+    return RedirectResponse(_safe_next(next_url) if next_url else _back(kind, slug), status_code=303)
 
 
 @router.post("/ratings/{review_id}/delete/", response_model=None)
@@ -138,7 +149,7 @@ async def delete_review(
         await session.delete(review)
         await session.commit()
         request.session["flash_message"] = "Rating deleted."
-    return RedirectResponse(next or "/profile/", status_code=303)
+    return RedirectResponse(_safe_next(next) if next else "/profile/", status_code=303)
 
 
 @router.post("/comments/{comment_id}/edit/", response_model=None)
@@ -160,11 +171,11 @@ async def edit_comment(
     content = content.strip()
     if not content or len(content) > _CONTENT_MAX:
         request.session["flash_message"] = f"Comment must be between 1 and {_CONTENT_MAX} characters."
-        return RedirectResponse(next or "/profile/", status_code=303)
+        return RedirectResponse(_safe_next(next) if next else "/profile/", status_code=303)
     comment.content = content
     await session.commit()
     request.session["flash_message"] = "Comment updated."
-    return RedirectResponse(next or "/profile/", status_code=303)
+    return RedirectResponse(_safe_next(next) if next else "/profile/", status_code=303)
 
 
 @router.post("/comments/{comment_id}/delete/", response_model=None)
@@ -184,7 +195,7 @@ async def delete_comment(
         await session.delete(comment)
         await session.commit()
         request.session["flash_message"] = "Comment deleted."
-    return RedirectResponse(next or "/profile/", status_code=303)
+    return RedirectResponse(_safe_next(next) if next else "/profile/", status_code=303)
 
 
 @router.post("/movie/{slug}/rate/", response_model=None)
