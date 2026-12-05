@@ -56,7 +56,7 @@ async def login_submit(
 
     # Turnstile bot check
     turnstile_token = request._form.get("cf-turnstile-response", "")
-    if not await verify_turnstile(turnstile_token, "login", request.client.host if request.client else None):
+    if not await verify_turnstile(turnstile_token, "auth_login", request.client.host if request.client else None):
         return _render(request, "auth/login.html", "Sign in", status_code=403, errors=["Bot check failed. Please try again."])
 
     email = email.strip().lower()
@@ -125,7 +125,7 @@ async def register_submit(
 
     # Turnstile bot check
     turnstile_token = request._form.get("cf-turnstile-response", "")
-    if not await verify_turnstile(turnstile_token, "register", request.client.host if request.client else None):
+    if not await verify_turnstile(turnstile_token, "auth_register", request.client.host if request.client else None):
         return _render(request, "auth/register.html", "Create account", status_code=403, errors=["Bot check failed. Please try again."])
 
     # Role is never read from the form: self-registration always creates a plain user.

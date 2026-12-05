@@ -70,7 +70,7 @@ async def forgot_password_submit(
 
     # Turnstile bot check
     turnstile_token = request._form.get("cf-turnstile-response", "")
-    if not await verify_turnstile(turnstile_token, "forgot-password", request.client.host if request.client else None):
+    if not await verify_turnstile(turnstile_token, "auth_forgot_password", request.client.host if request.client else None):
         return _render(request, _TEMPLATE, "Forgot password", status_code=403, errors=["Bot check failed. Please try again."])
 
     email = email.strip().lower()
