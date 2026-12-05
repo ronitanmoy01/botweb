@@ -2,7 +2,7 @@
 
 A community-driven movie and TV series discovery platform with content moderation, secure vault links, and a points-based reputation system. Built with FastAPI, Jinja2 SSR, and SQLAlchemy async.
 
-**Status:** Production-ready | **Tests:** 156/156 passing | **Migration head:** `b8c9d0e1f2a4`
+**Status:** Production-ready | **Tests:** 156/156 passing | **Migration head:** `d0e1f2a3b4c5`
 
 ---
 
@@ -67,7 +67,7 @@ botweb/
 │   └── scripts/           CLI tools (create_admin, import_imdb, add_points)
 ├── templates/             Jinja2 HTML (64 templates: public, auth, member, community, admin, emails, components)
 ├── static/                Minimal CSS overrides (Tailwind does the rest)
-├── migrations/            Alembic async migrations (17 revisions, head b8c9d0e1f2a4)
+├── migrations/            Alembic async migrations (17 revisions, head d0e1f2a3b4c5)
 ├── tests/                 pytest (156 tests across 17 files)
 ├── docs/                  PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM, IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ├── .env.example           All MOVIEHUB_* env vars documented

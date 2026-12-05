@@ -1,7 +1,7 @@
 # MovieHub — Database Schema
 
 **Last updated:** December 2026  
-**Migration head:** `b8c9d0e1f2a4`
+**Migration head:** `d0e1f2a3b4c5`
 
 All tables use:
 - `CHAR(32)` for IDs (lowercase hex UUIDs without hyphens)
@@ -456,8 +456,10 @@ View tracking (visitor_id cookie, bot-filtered).
 | 9b777277189c | Add vault_links, can_auto_approve to users | f6a7b8c9d0e1 |
 | a7b8c9d0e1f3 | Add site_settings table | 9b777277189c |
 | b8c9d0e1f2a4 | Add reward_amount to invitations | a7b8c9d0e1f3 |
+| c9d0e1f2a3b4 | Add note to points_ledger and drop users.points_lifetime | d0e1f2a3b4c5 |
+| d0e1f2a3b4c5 | Add moderation_note and is_hidden to reviews and comments | c9d0e1f2a3b4 |
 
-**Current head:** `b8c9d0e1f2a4`
+**Current head:** `d0e1f2a3b4c5`
 
 ---
 

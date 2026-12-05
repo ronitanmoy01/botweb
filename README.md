@@ -108,7 +108,7 @@ app/
   scripts/       create_admin, import_imdb, add_points
 templates/       45 Jinja2 templates (public, auth, member, community, admin, emails)
 static/          CSS overrides; Tailwind via CDN
-migrations/      17 Alembic revisions — head b8c9d0e1f2a4
+migrations/      17 Alembic revisions — head d0e1f2a3b4c5
 tests/           156 tests, 17 files
 docs/            PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
                  IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE

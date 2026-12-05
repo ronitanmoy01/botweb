@@ -3,7 +3,7 @@
 **Status:** All planned phases implemented  
 **Last updated:** December 2026  
 **Tests:** 156 passing (0 failures)  
-**Migration head:** `b8c9d0e1f2a4` (17 migrations)
+**Migration head:** `d0e1f2a3b4c5` (17 migrations)
 
 ## What Was Built
 
@@ -90,7 +90,7 @@ Values persist in the `site_settings` table, hydrate the live config at startup,
 | Python modules in `app/` | 63 |
 | HTML templates | 62 |
 | Database tables | 33 |
-| Migrations | 15 (head `b8c9d0e1f2a4`) |
+| Migrations | 15 (head `d0e1f2a3b4c5`) |
 | Tests | 151 (all passing, ~35s) |
 | Approx. coverage | 85% |
 | Lines of code (app + tests) | ~10,500 |

@@ -183,7 +183,7 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 
 **Test suite:** 156 tests passing  
 **Lines of code:** ~8,500 (app + tests)  
-**Migrations:** 15 (head `b8c9d0e1f2a4`)  
+**Migrations:** 15 (head `d0e1f2a3b4c5`)  
 **Templates:** 45 (public, auth, member, community, admin, emails)
 
 **Deployed:** No (local dev only)  
@@ -255,9 +255,11 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
   → 9b777277189c (vault_links/auto_approve)
   → a7b8c9d0e1f3 (site_settings)
   → b8c9d0e1f2a4 (invitation reward_amount)
+  → c9d0e1f2a3b4 (points note, drop lifetime)
+  → d0e1f2a3b4c5 (review/comment moderation)
 ```
 
-**Head:** `b8c9d0e1f2a4`
+**Head:** `d0e1f2a3b4c5`
 
 ## Key Decisions Log
 
