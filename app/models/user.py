@@ -38,5 +38,9 @@ class User(Base):
     points_reserved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Staff-granted permission: contributions and vault links publish without review.
     can_auto_approve: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # External avatar URL and metadata
+    avatar_url: Mapped[str | None] = mapped_column(String(2048), default=None)
+    avatar_source: Mapped[str | None] = mapped_column(String(32), default=None)
+    avatar_updated_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

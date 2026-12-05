@@ -1,7 +1,7 @@
 # MovieHub — Database Schema
 
 **Last updated:** December 2026  
-**Migration head:** `d0e1f2a3b4c5`
+**Migration head:** `036cc075c39f`
 
 All tables use:
 - `CHAR(32)` for IDs (lowercase hex UUIDs without hyphens)
@@ -27,6 +27,9 @@ Member accounts, roles, points ledger balance.
 | points_reserved | INTEGER | NN, default 0 | Held (invites not yet joined) |
 | points_lifetime | INTEGER | NN, default 0 | Total earned (leaderboard sort) |
 | can_auto_approve | BOOLEAN | NN, default False | Bypass vault moderation |
+| avatar_url | VARCHAR(2048) | NULL | External HTTPS avatar URL (no local storage) |
+| avatar_source | VARCHAR(32) | NULL | custom_url / gravatar / dicebear / google |
+| avatar_updated_at | DATETIME | NULL | Last avatar change |
 | created_at | DATETIME | NN | |
 | updated_at | DATETIME | NN | |
 
@@ -456,10 +459,11 @@ View tracking (visitor_id cookie, bot-filtered).
 | 9b777277189c | Add vault_links, can_auto_approve to users | f6a7b8c9d0e1 |
 | a7b8c9d0e1f3 | Add site_settings table | 9b777277189c |
 | b8c9d0e1f2a4 | Add reward_amount to invitations | a7b8c9d0e1f3 |
-| c9d0e1f2a3b4 | Add note to points_ledger and drop users.points_lifetime | d0e1f2a3b4c5 |
+| c9d0e1f2a3b4 | Add note to points_ledger and drop users.points_lifetime | b8c9d0e1f2a4 |
 | d0e1f2a3b4c5 | Add moderation_note and is_hidden to reviews and comments | c9d0e1f2a3b4 |
+| 036cc075c39f | Add avatar fields to users | d0e1f2a3b4c5 |
 
-**Current head:** `d0e1f2a3b4c5`
+**Current head:** `036cc075c39f`
 
 ---
 

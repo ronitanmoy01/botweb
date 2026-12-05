@@ -10,7 +10,7 @@
 - pwdlib (Argon2id) and itsdangerous for auth
 - aiosmtplib for async SMTP, background email worker
 - curl-cffi for IMDb scraping (sync, wrapped in `asyncio.to_thread`)
-- pytest with FastAPI `TestClient` (httpx transport), 156 tests
+- pytest with FastAPI `TestClient` (httpx transport), 171 tests
 - Dependency management: uv
 
 No Node, React, Django, or separate frontend build.
@@ -39,6 +39,7 @@ app/
   services/
     admin_log.py              log_action(session, actor, action, target, detail)
     analytics.py              is_bot(), record_view()
+    avatar_service.py         validate_avatar_url(), get_gravatar_url(), get_dicebear_url(), get_default_avatar()
     email.py                  render_email(), send_message()
     email_worker.py           worker_loop() background task
     invitations.py            new_invite_code(), pay_pending_invite_rewards()
@@ -98,10 +99,11 @@ templates/
   admin/                      base.html, dashboard.html, settings.html, mail_log.html, movies_list.html, movie_form.html, series_list.html, series_form.html, taxonomies.html, users.html, applications.html, contributions.html, vault.html, vault_titles.html, vault_title.html, moderation.html, audit.html, analytics.html
   admin/partials/             sidebar.html
   components/                 header.html, footer.html
+  macros/                     avatar.html (user_avatar macro)
   emails/                     verification.html, invitation.html, password_reset.html, test_email.html
 static/css/app.css            Minimal overrides (Tailwind CDN does the rest)
 migrations/                   Alembic (async env, metadata = Base.metadata)
-tests/                        conftest.py (temp DB, test client), test_*.py (156 tests)
+tests/                        conftest.py (temp DB, test client), test_*.py (171 tests)
 docs/                         This file, PRD.md, DATABASE_SCHEMA.md, DESIGN_SYSTEM.md, IMPLEMENTATION_PLAN.md, TESTING.md
 ```
 
@@ -227,6 +229,23 @@ Strict-Transport-Security: max-age=31536000; includeSubDomains (production only)
 - **Expiry:** Configurable hours in settings, default 72h
 - **Status:** `pending` → `accepted` (used) / `revoked` (canceled) / `expired` (timeout)
 
+## Avatar System
+
+Users set profile pictures with public HTTPS image URLs. MovieHub stores **only the URL** in PostgreSQL — no uploads, no local files, no proxy.
+
+- **Columns on `users`:** `avatar_url` (VARCHAR 2048), `avatar_source` (VARCHAR 32: `custom_url`/`gravatar`/`dicebear`/`google`), `avatar_updated_at` (TIMESTAMP, naive UTC)
+- **Service:** `app/services/avatar_service.py`
+  - `validate_avatar_url(url)` — HTTPS-only, rejects dangerous schemes (`javascript:`, `data:`, `file:`, `ftp:`), embedded credentials, localhost, private/reserved IPs, URLs over 2048 chars
+  - `get_gravatar_url(email)` — SHA-256 email hash; the email address is never exposed in the URL
+  - `get_dicebear_url(seed, style="lorelei")` — consistent generated avatar from a stable seed
+  - `get_default_avatar(user)` — DiceBear fallback using the user ID as seed
+- **Route:** `POST /profile/avatar/` (CSRF-protected, authenticated, self-only) saves or resets the avatar
+- **UI:** `/profile/edit/` has an avatar section with live client-side preview, save, and reset
+- **Template helpers:** `avatar_url(user)` and `fallback_avatar_url(user)` Jinja2 globals in `app/core/templating.py`; `templates/macros/avatar.html` provides a `user_avatar` macro
+- **Rendering:** `<img>` with `rounded-full`, `referrerpolicy="no-referrer"`, `loading="lazy"`, and an `onerror` fallback to DiceBear
+- **Fallback hierarchy:** custom URL → DiceBear (seeded by user ID) → `onerror` fallback
+- **CSP:** already allows `img-src 'self' data: https:`; no change needed
+
 ## Timezone Handling
 
 - **Storage:** All `DATETIME` columns are naive UTC (no tzinfo)
@@ -266,7 +285,7 @@ Strict-Transport-Security: max-age=31536000; includeSubDomains (production only)
 - **DB isolation:** Each test gets a temp SQLite file, schema created via `Base.metadata.create_all()`, cleaned up after
 - **Test client:** FastAPI `TestClient` (httpx transport), `with TestClient(app) as client:`
 - **Factories:** Seed helpers in conftest (`_seed_user()`, `_seed_movie()`, etc.)
-- **Coverage:** 156 tests, ~85% line coverage (run `pytest --cov=app`)
+- **Coverage:** 171 tests, ~85% line coverage (run `pytest --cov=app`)
 - **Test categories:**
   - `test_foundation.py`: healthz, homepage, 404
   - `test_auth.py`: login, register, logout, CSRF, password reset, email verification, settings save

@@ -28,8 +28,16 @@
         {% set can_manage = actor.role == 'super_admin' or not is_admin_account %}
         <tr class="border-b border-white/5">
           <td class="px-4 py-3">
-            <p class="font-semibold">{{ u.display_name or u.email.split('@')[0] }}{% if is_self %} <span class="text-xs text-accent">(you)</span>{% endif %}</p>
-            <p class="text-xs text-gray-400">{{ u.email }}</p>
+            <div class="flex items-center gap-3">
+              <img src="{{ avatar_url(u) }}" alt="{{ u.display_name or u.email.split('@')[0] }}"
+                   class="h-10 w-10 rounded-full object-cover"
+                   referrerpolicy="no-referrer" loading="lazy"
+                   onerror="this.src='{{ fallback_avatar_url(u) }}'">
+              <div>
+                <p class="font-semibold">{{ u.display_name or u.email.split('@')[0] }}{% if is_self %} <span class="text-xs text-accent">(you)</span>{% endif %}</p>
+                <p class="text-xs text-gray-400">{{ u.email }}</p>
+              </div>
+            </div>
           </td>
           <td class="px-4 py-3">
             {% if actor.role == 'super_admin' and not is_self %}

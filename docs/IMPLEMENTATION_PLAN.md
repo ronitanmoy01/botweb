@@ -1,7 +1,7 @@
 # MovieHub — Implementation Plan
 
 **Last updated:** December 2026  
-**Status:** Phases 1–10 complete (156 tests passing)
+**Status:** Phases 1–10 complete (171 tests passing)
 
 ## Overview
 
@@ -181,9 +181,9 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 
 ## Current State
 
-**Test suite:** 156 tests passing  
+**Test suite:** 171 tests passing  
 **Lines of code:** ~8,500 (app + tests)  
-**Migrations:** 15 (head `d0e1f2a3b4c5`)  
+**Migrations:** 16 (head `036cc075c39f`)  
 **Templates:** 45 (public, auth, member, community, admin, emails)
 
 **Deployed:** No (local dev only)  
@@ -257,9 +257,10 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
   → b8c9d0e1f2a4 (invitation reward_amount)
   → c9d0e1f2a3b4 (points note, drop lifetime)
   → d0e1f2a3b4c5 (review/comment moderation)
+  → 036cc075c39f (avatar fields on users)
 ```
 
-**Head:** `d0e1f2a3b4c5`
+**Head:** `036cc075c39f`
 
 ## Key Decisions Log
 

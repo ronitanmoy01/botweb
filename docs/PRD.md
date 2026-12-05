@@ -1,6 +1,6 @@
 # MovieHub — Product Requirements
 
-**Status:** Implemented — all planned phases complete, 156 tests passing  
+**Status:** Implemented — all planned phases complete, 171 tests passing  
 **Last updated:** December 2026
 
 ## Overview

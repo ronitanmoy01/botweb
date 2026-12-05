@@ -1,0 +1,20 @@
+{# Reusable avatar component for consistent user picture rendering across the site #}
+{% macro user_avatar(user, size=48, show_name=false) %}
+{% if user %}
+<div class="flex items-center gap-2">
+  <img
+    src="{{ avatar_url(user) }}"
+    alt="{{ user.display_name or user.email.split('@')[0] }}"
+    class="rounded-full object-cover"
+    style="width: {{ size }}px; height: {{ size }}px;"
+    loading="lazy"
+    decoding="async"
+    referrerpolicy="no-referrer"
+    onerror="this.src='{{ fallback_avatar_url(user) }}'"
+  >
+  {% if show_name %}
+  <span class="text-sm font-medium">{{ user.display_name or user.email.split('@')[0] }}</span>
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}

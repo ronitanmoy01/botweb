@@ -83,6 +83,38 @@ async def change_name(
     return RedirectResponse(_EDIT_URL, status_code=303)
 
 
+@router.post("/profile/avatar/", response_model=None)
+async def update_avatar(
+    request: Request,
+    avatar_url: str = Form(""),
+    csrf_token: str = Form(""),
+    user: User | None = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Update the user's avatar URL."""
+    from datetime import datetime
+    from app.services import avatar_service
+    check_csrf(request, csrf_token)
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+
+    url = avatar_url.strip()
+    if url:
+        validated = avatar_service.validate_avatar_url(url)
+        if not validated:
+            request.session["flash_message"] = "Invalid avatar URL. Use a valid HTTPS image URL."
+            return RedirectResponse(_EDIT_URL, status_code=303)
+        user.avatar_url = validated
+        user.avatar_source = "custom_url"
+    else:
+        user.avatar_url = None
+        user.avatar_source = None
+    user.avatar_updated_at = datetime.utcnow()
+    await session.commit()
+    request.session["flash_message"] = "Avatar updated." if url else "Avatar reset to default."
+    return RedirectResponse(_EDIT_URL, status_code=303)
+
+
 @router.get("/profile/", response_class=HTMLResponse, response_model=None)
 async def profile(
     request: Request, user: User | None = Depends(get_current_user), session: AsyncSession = Depends(get_session)

@@ -2,8 +2,8 @@
 
 **Status:** All planned phases implemented  
 **Last updated:** December 2026  
-**Tests:** 156 passing (0 failures)  
-**Migration head:** `d0e1f2a3b4c5` (17 migrations)
+**Tests:** 171 passing (0 failures)  
+**Migration head:** `036cc075c39f` (16 migrations)
 
 ## What Was Built
 
@@ -90,8 +90,8 @@ Values persist in the `site_settings` table, hydrate the live config at startup,
 | Python modules in `app/` | 63 |
 | HTML templates | 62 |
 | Database tables | 33 |
-| Migrations | 15 (head `d0e1f2a3b4c5`) |
-| Tests | 151 (all passing, ~35s) |
+| Migrations | 16 (head `036cc075c39f`) |
+| Tests | 171 (all passing, ~40s) |
 | Approx. coverage | 85% |
 | Lines of code (app + tests) | ~10,500 |
 
@@ -124,8 +124,8 @@ botweb/
 │   ├── public/        home, lists, detail pages, search, person, help
 │   ├── emails/        verification, invitation, password_reset, test_email
 │   └── components/    header, footer
-├── migrations/        17 Alembic revisions
-├── tests/             156 tests across 17 files
+├── migrations/        16 Alembic revisions
+├── tests/             171 tests across 18 files
 ├── docs/              PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
 │                      IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, this file
 ├── static/css/
@@ -207,4 +207,4 @@ These were considered and left out; none are needed for the site to function:
 
 All planned phases are implemented and tested. The application is deployable — the only blockers are owner decisions (content rights, hosting), not missing functionality.
 
-156 tests pass. Migrations are at head. Settings work end to end.
+171 tests pass. Migrations are at head. Settings work end to end.

@@ -9,9 +9,10 @@
   <div class="rounded-lg bg-gradient-to-r from-accent/10 via-purple-500/10 to-blue-500/10 border border-white/10 p-8">
     <div class="flex items-start justify-between">
       <div class="flex items-center gap-6">
-        <div class="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-accent to-purple-600 text-3xl font-bold">
-          {{ user.display_name[0].upper() if user.display_name else user.email[0].upper() }}
-        </div>
+        <img src="{{ avatar_url(user) }}" alt="{{ user.display_name or user.email.split('@')[0] }}"
+             class="h-24 w-24 rounded-full object-cover ring-2 ring-accent/50"
+             referrerpolicy="no-referrer"
+             onerror="this.src='{{ fallback_avatar_url(user) }}'">
         <div>
           <h1 class="text-3xl font-bold">{{ user.display_name or user.email.split('@')[0] }}</h1>
           <p class="mt-1 text-gray-400">{{ user.email }}</p>

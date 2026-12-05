@@ -4,9 +4,10 @@
 <section class="mx-auto max-w-4xl px-4 py-8">
   <div class="rounded-lg bg-gradient-to-r from-accent/10 via-purple-500/10 to-blue-500/10 border border-white/10 p-8">
     <div class="flex items-center gap-6">
-      <div class="flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-accent to-purple-600 text-2xl font-bold">
-        {{ member.display_name[0].upper() if member.display_name else member.email[0].upper() }}
-      </div>
+      <img src="{{ avatar_url(member) }}" alt="{{ member.display_name or member.email.split('@')[0] }}"
+           class="h-20 w-20 rounded-full object-cover ring-2 ring-accent/50"
+           referrerpolicy="no-referrer"
+           onerror="this.src='{{ fallback_avatar_url(member) }}'">
       <div>
         <h1 class="text-3xl font-bold">{{ member.display_name or member.email.split('@')[0] }}</h1>
         <div class="mt-2 flex flex-wrap items-center gap-3 text-sm">

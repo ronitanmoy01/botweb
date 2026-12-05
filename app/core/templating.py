@@ -128,3 +128,25 @@ def format_local_dt(value, fmt: str) -> str:
 
 
 templates.env.filters["local_dt"] = _local_dt
+
+
+def _avatar_url(user) -> str:
+    """Return the user's avatar URL with fallback hierarchy."""
+    from app.services import avatar_service
+    if user and user.avatar_url:
+        return user.avatar_url
+    if user:
+        return avatar_service.get_default_avatar(user)
+    return avatar_service.get_default_avatar(None)
+
+
+def _fallback_avatar_url(user) -> str:
+    """Return the fallback avatar URL for broken images."""
+    from app.services import avatar_service
+    if user:
+        return avatar_service.get_default_avatar(user)
+    return avatar_service.get_default_avatar(None)
+
+
+templates.env.globals["avatar_url"] = _avatar_url
+templates.env.globals["fallback_avatar_url"] = _fallback_avatar_url

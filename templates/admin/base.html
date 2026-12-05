@@ -38,6 +38,10 @@
         <div class="flex shrink-0 items-center gap-3">
           <a href="/" class="rounded-lg border border-white/10 px-3 py-1.5 text-sm text-gray-300 hover:bg-white/5">View site</a>
           <div class="flex items-center gap-2">
+            <img src="{{ avatar_url(current_user) }}" alt="{{ current_user.display_name or current_user.email.split('@')[0] }}"
+                 class="h-7 w-7 rounded-full object-cover"
+                 referrerpolicy="no-referrer"
+                 onerror="this.src='{{ fallback_avatar_url(current_user) }}'">
             <span class="text-sm text-gray-400">{{ current_user.display_name or current_user.email.split('@')[0] if current_user else '' }}</span>
             <span class="rounded bg-white/5 px-2 py-0.5 text-xs text-gray-400">{{ current_user.role.replace('_', ' ')|title if current_user else '' }}</span>
           </div>

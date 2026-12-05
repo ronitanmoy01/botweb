@@ -180,7 +180,11 @@
           <div class="space-y-3 max-h-96 overflow-y-auto">
             {% for review in reviews %}
             <div class="flex items-center gap-3 p-3 rounded bg-card/30">
-              <div class="text-sm text-purple-400 font-medium w-32 shrink-0">
+              <img src="{{ avatar_url(review.author) }}" alt="{{ review.author.display_name or review.author.email.split('@')[0] }}"
+                   class="h-8 w-8 rounded-full object-cover shrink-0"
+                   referrerpolicy="no-referrer" loading="lazy"
+                   onerror="this.src='{{ fallback_avatar_url(review.author) }}'">
+              <div class="text-sm text-purple-400 font-medium w-28 shrink-0">
                 {{ review.author.display_name or review.author.email.split('@')[0] }}
                 {% if review.author.role in ['super_admin', 'admin'] %}
                 <span class="ml-1 text-xs text-red-400">●</span>

@@ -5,7 +5,7 @@
   <a href="/profile/" class="text-sm text-gray-400 hover:text-gray-200">← Back to profile</a>
 
   <h1 class="mt-3 text-3xl font-bold">Edit profile</h1>
-  <p class="mt-2 text-gray-400">The display name is what members see next to your reviews and comments.</p>
+  <p class="mt-2 text-gray-400">The display name and picture members see next to your reviews and comments.</p>
 
   {% if flash_message %}
   <div class="mt-6 rounded-lg border border-green-500/20 bg-green-500/10 px-4 py-3 text-green-400">{{ flash_message }}</div>
@@ -22,5 +22,62 @@
       <button type="submit" class="mt-4 rounded bg-accent/80 px-4 py-2 text-sm font-semibold hover:bg-accent">Save changes</button>
     </form>
   </div>
+
+  <div class="mt-6 rounded-lg border border-white/10 bg-card p-6">
+    <h2 class="text-lg font-semibold">Profile picture</h2>
+    <p class="mt-1 text-xs text-gray-500">Paste a direct HTTPS image URL from any host (ImgBB, Imgur, Discord, a CDN, …). The image loads straight from its host — nothing is uploaded or stored here.</p>
+
+    <div class="mt-4 flex items-center gap-6">
+      <img id="avatar-preview" src="{{ avatar_url(user) }}" alt="Avatar preview"
+           class="h-24 w-24 rounded-full object-cover ring-1 ring-white/10"
+           referrerpolicy="no-referrer"
+           onerror="this.onerror=null; this.src='{{ fallback_avatar_url(user) }}'">
+      <div class="flex-1">
+        <label for="avatar_url" class="block text-sm font-medium text-gray-300">External image URL</label>
+        <input id="avatar_url" name="avatar_url" type="url" value="{{ user.avatar_url or '' }}"
+               maxlength="2048" placeholder="https://i.ibb.co/example/avatar.jpg"
+               class="mt-2 w-full rounded bg-surface px-3 py-2 text-sm text-white ring-1 ring-white/10 focus:outline-none focus:ring-2 focus:ring-accent">
+        <p id="avatar-error" class="mt-2 hidden text-xs text-red-400">That image could not be loaded. Check the URL and try again.</p>
+        <p class="mt-2 text-xs text-gray-500">Leave the field blank and save to reset to your generated avatar.</p>
+      </div>
+    </div>
+
+    <form method="post" action="/profile/avatar/" class="mt-4 flex gap-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" id="avatar_url_submit" name="avatar_url" value="{{ user.avatar_url or '' }}">
+      <button type="submit" class="rounded bg-accent/80 px-4 py-2 text-sm font-semibold hover:bg-accent">Save avatar</button>
+      <button type="button" id="avatar-reset"
+              class="rounded border border-white/10 px-4 py-2 text-sm font-medium text-gray-300 hover:bg-white/5">Reset to default</button>
+    </form>
+  </div>
 </section>
+
+<script>
+  (function () {
+    var input = document.getElementById('avatar_url');
+    var submitField = document.getElementById('avatar_url_submit');
+    var preview = document.getElementById('avatar-preview');
+    var error = document.getElementById('avatar-error');
+    var reset = document.getElementById('avatar-reset');
+    if (!input || !preview) return;
+    var fallback = preview.getAttribute('data-fallback') || preview.src;
+    // Keep the reviewed URL in the form, never the raw preview src (which may fall back).
+    input.addEventListener('input', function () {
+      var url = input.value.trim();
+      submitField.value = url;
+      error.classList.add('hidden');
+      if (!url) { preview.src = '{{ fallback_avatar_url(user) }}'; return; }
+      // Only allow https URLs in the preview, matching the server-side rule.
+      if (url.indexOf('https://') !== 0) { error.classList.remove('hidden'); return; }
+      preview.onerror = function () { error.classList.remove('hidden'); this.src = '{{ fallback_avatar_url(user) }}'; };
+      preview.src = url;
+    });
+    reset.addEventListener('click', function () {
+      input.value = '';
+      submitField.value = '';
+      error.classList.add('hidden');
+      preview.src = '{{ fallback_avatar_url(user) }}';
+    });
+  })();
+</script>
 {% endblock %}

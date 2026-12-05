@@ -12,8 +12,10 @@ os.environ.pop("MOVIEHUB_SECRET_KEY", None)
 # Pin registration to its default so tests do not depend on the developer's .env.
 os.environ["MOVIEHUB_REGISTRATION_MODE"] = "invite_only"
 # Clear Turnstile keys so tests skip verification (no live Cloudflare API calls).
-os.environ.pop("MOVIEHUB_TURNSTILE_SITE_KEY", None)
-os.environ.pop("MOVIEHUB_TURNSTILE_SECRET_KEY", None)
+# Set to empty strings, not pop: pydantic-settings falls back to .env on a missing
+# var, and a real .env key would re-enable Turnstile and fail every login test.
+os.environ["MOVIEHUB_TURNSTILE_SITE_KEY"] = ""
+os.environ["MOVIEHUB_TURNSTILE_SECRET_KEY"] = ""
 
 
 @pytest.fixture(scope="session", autouse=True)

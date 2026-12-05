@@ -21,7 +21,10 @@
       {% if current_user %}
       <details class="group relative hidden sm:block">
         <summary class="flex cursor-pointer items-center gap-2 rounded-full bg-card px-4 py-1.5 text-sm font-semibold hover:bg-card/80 list-none">
-          <svg class="h-5 w-5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd"/></svg>
+          <img src="{{ avatar_url(current_user) }}" alt="{{ current_user.display_name or current_user.email.split('@')[0] }}"
+               class="h-6 w-6 rounded-full object-cover"
+               referrerpolicy="no-referrer"
+               onerror="this.src='{{ fallback_avatar_url(current_user) }}'">
           <span>{{ current_user.display_name or current_user.email.split('@')[0] }}</span>
         </summary>
         <nav class="absolute right-0 top-full mt-2 w-48 rounded-lg border border-white/10 bg-card py-2 shadow-xl hidden group-open:block">
