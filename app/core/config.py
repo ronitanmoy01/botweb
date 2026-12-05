@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     email_max_retries: int = 3
     email_worker_interval_seconds: int = 10
 
+    # ---- Cloudflare Turnstile ----
+    # Public site key (rendered into forms); secret key is server-only and enables verification when set.
+    turnstile_site_key: str = ""
+    turnstile_secret_key: str = ""
+
     # ---- Points / community ----
     # Points the inviter pays to send an invitation.
     points_per_invited_member: int = 1000

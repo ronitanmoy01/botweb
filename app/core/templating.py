@@ -102,6 +102,7 @@ templates.env.globals["site_name"] = get_settings().site_name
 templates.env.globals["current_year"] = lambda: datetime.now().year
 templates.env.globals["meta_description"] = _meta_description
 templates.env.globals["local_tz_name"] = get_settings().timezone
+templates.env.globals["turnstile_site_key"] = lambda: get_settings().turnstile_site_key
 templates.env.filters["poster_url"] = _poster_url
 templates.env.filters["person_links"] = _person_links
 

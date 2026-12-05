@@ -26,6 +26,7 @@ from app.core.security import (
     verify_password,
 )
 from app.core.templating import format_local_dt, templates
+from app.core.turnstile import verify_turnstile
 from app.dependencies.auth import check_csrf, get_csrf_token
 from app.models.tokens import PasswordResetToken
 from app.models.user import User
@@ -66,6 +67,12 @@ async def forgot_password_submit(
     session: AsyncSession = Depends(get_session),
 ) -> HTMLResponse:
     check_csrf(request, csrf_token)
+
+    # Turnstile bot check
+    turnstile_token = request._form.get("cf-turnstile-response", "")
+    if not await verify_turnstile(turnstile_token, request.client.host if request.client else None):
+        return _render(request, _TEMPLATE, "Forgot password", status_code=403, errors=["Bot check failed. Please try again."])
+
     email = email.strip().lower()
     if _locked(email):
         return _render(request, _TEMPLATE, "Forgot password", status_code=429, errors=["Too many requests. Try again in a few minutes."], email=email)

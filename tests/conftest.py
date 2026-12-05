@@ -11,6 +11,9 @@ os.environ["MOVIEHUB_DATABASE_URL"] = f"sqlite+aiosqlite:///{(_test_dir / 'test.
 os.environ.pop("MOVIEHUB_SECRET_KEY", None)
 # Pin registration to its default so tests do not depend on the developer's .env.
 os.environ["MOVIEHUB_REGISTRATION_MODE"] = "invite_only"
+# Clear Turnstile keys so tests skip verification (no live Cloudflare API calls).
+os.environ.pop("MOVIEHUB_TURNSTILE_SITE_KEY", None)
+os.environ.pop("MOVIEHUB_TURNSTILE_SECRET_KEY", None)
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -18,6 +18,7 @@ from app.core.security import (
     verify_password,
 )
 from app.core.templating import format_local_dt, templates
+from app.core.turnstile import verify_turnstile
 from app.dependencies.auth import SESSION_USER_KEY, check_csrf, get_csrf_token
 from app.models.user import User
 from app.services import invitations, site_settings, tokens
@@ -52,6 +53,12 @@ async def login_submit(
     session: AsyncSession = Depends(get_session),
 ) -> Response:
     check_csrf(request, csrf_token)
+
+    # Turnstile bot check
+    turnstile_token = request._form.get("cf-turnstile-response", "")
+    if not await verify_turnstile(turnstile_token, request.client.host if request.client else None):
+        return _render(request, "auth/login.html", "Sign in", status_code=403, errors=["Bot check failed. Please try again."])
+
     email = email.strip().lower()
     if login_locked(email):
         return _render(
@@ -115,6 +122,12 @@ async def register_submit(
     session: AsyncSession = Depends(get_session),
 ) -> Response:
     check_csrf(request, csrf_token)
+
+    # Turnstile bot check
+    turnstile_token = request._form.get("cf-turnstile-response", "")
+    if not await verify_turnstile(turnstile_token, request.client.host if request.client else None):
+        return _render(request, "auth/register.html", "Create account", status_code=403, errors=["Bot check failed. Please try again."])
+
     # Role is never read from the form: self-registration always creates a plain user.
     email = email.strip().lower()
     errors: list[str] = []

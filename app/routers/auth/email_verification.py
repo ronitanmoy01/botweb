@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.security import login_locked, record_login_failure
 from app.core.templating import format_local_dt, templates
+from app.core.turnstile import verify_turnstile
 from app.dependencies.auth import check_csrf, get_csrf_token, get_current_user
 from app.models.tokens import EmailVerificationToken
 from app.models.user import User
@@ -69,6 +70,12 @@ async def resend_verification(
     session: AsyncSession = Depends(get_session),
 ) -> HTMLResponse:
     check_csrf(request, csrf_token)
+
+    # Turnstile bot check
+    turnstile_token = request._form.get("cf-turnstile-response", "")
+    if not await verify_turnstile(turnstile_token, request.client.host if request.client else None):
+        return _render(request, _PENDING, "Verify email", status_code=403, errors=["Bot check failed. Please try again."])
+
     if _is_verified(user):
         return _render(request, _DONE, "Email verified")
     if login_locked(_KEY + user.email):

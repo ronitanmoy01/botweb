@@ -16,8 +16,9 @@
     Your email was verified on {{ (current_user.email_verified_at|local_dt).strftime('%b %d, %Y') }}.
   </div>
   {% else %}
-  <form method="post" action="/resend-verification/">
+  <form method="post" action="/resend-verification/" class="space-y-4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if turnstile_site_key() %}<div class="cf-turnstile" data-sitekey="{{ turnstile_site_key() }}" data-theme="dark"></div>{% endif %}
     <button type="submit" class="rounded-lg bg-accent px-4 py-2 font-semibold hover:opacity-90">Send a new link</button>
   </form>
   {% endif %}

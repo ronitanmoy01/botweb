@@ -21,6 +21,7 @@
     };
   </script>
   <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  {% if turnstile_site_key() %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
   <link rel="stylesheet" href="{{ url_for('static', path='css/app.css') }}">
 </head>
 <body class="flex h-full flex-col bg-ink font-sans text-white antialiased">
