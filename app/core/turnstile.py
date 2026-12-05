@@ -16,14 +16,18 @@ _LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 def _expected_hosts() -> set[str]:
     """Hostnames a token may come from.
 
-    Production trusts only the hostname in MOVIEHUB_APP_BASE_URL. Non-production also
-    accepts loopback so local testing works without a second widget. The request's
-    Host header is never consulted: it is attacker-controlled.
+    Uses MOVIEHUB_TURNSTILE_HOSTNAME verbatim when set (no URL parsing, no quote
+    stripping). Otherwise derives it from MOVIEHUB_APP_BASE_URL. Production trusts
+    only that host; non-production also accepts loopback. The request Host header is
+    never consulted: it is attacker-controlled.
     """
     settings = get_settings()
-    base = settings.app_base_url.strip().strip("\"'")  # docker-compose may add quotes
-    host = (urlparse(base).hostname or "").lower()
-    hosts = {host} if host else set()
+    if settings.turnstile_hostname:
+        hosts = {settings.turnstile_hostname.lower()}
+    else:
+        base = settings.app_base_url
+        host = (urlparse(base).hostname or "").lower()
+        hosts = {host} if host else set()
     if settings.environment != "production":
         hosts |= _LOOPBACK
     return hosts

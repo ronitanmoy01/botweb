@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     # Public site key (rendered into forms); secret key is server-only and enables verification when set.
     turnstile_site_key: str = ""
     turnstile_secret_key: str = ""
+    # Exact hostname Cloudflare must report (e.g. moviehub.of.to). Used as-is, no URL parsing.
+    # Leave blank to derive it from APP_BASE_URL instead.
+    turnstile_hostname: str = ""
 
     # ---- Points / community ----
     # Points the inviter pays to send an invitation.
