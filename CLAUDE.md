@@ -2,7 +2,7 @@
 
 A community-driven movie and TV series discovery platform with content moderation, secure vault links, and a points-based reputation system. Built with FastAPI, Jinja2 SSR, and SQLAlchemy async.
 
-**Status:** Production-ready | **Tests:** 151/151 passing | **Migration head:** `b8c9d0e1f2a4`
+**Status:** Production-ready | **Tests:** 156/156 passing | **Migration head:** `b8c9d0e1f2a4`
 
 ---
 
@@ -39,7 +39,7 @@ Visit `http://localhost:8000` and log in with your super admin credentials.
 | **Frontend** | Jinja2 SSR, HTMX, Tailwind CSS CDN | No build step, no Node |
 | **Auth** | Argon2id, session-based | 14-day expiry, CSRF on every POST, login lockout after 5 failures |
 | **Email** | aiosmtplib + background worker | Retry with exponential backoff, DB-backed outbox |
-| **Testing** | pytest, integration-first | 154 tests (~40s), ~85% coverage, temp SQLite per test |
+| **Testing** | pytest, integration-first | 156 tests (~40s), ~85% coverage, temp SQLite per test |
 
 **Key architectural choices:**
 - **Async everywhere:** No sync DB calls, no thread pools
@@ -68,7 +68,7 @@ botweb/
 ├── templates/             Jinja2 HTML (62 templates: public, auth, member, community, admin, emails, components)
 ├── static/                Minimal CSS overrides (Tailwind does the rest)
 ├── migrations/            Alembic async migrations (15 revisions, head b8c9d0e1f2a4)
-├── tests/                 pytest (151 tests across 16 files)
+├── tests/                 pytest (156 tests across 16 files)
 ├── docs/                  PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM, IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ├── .env.example           All MOVIEHUB_* env vars documented
 ├── CLAUDE.md              This file
@@ -81,6 +81,7 @@ botweb/
 
 ### 1. Content Catalog
 - **Movies & TV series** with full metadata (title, year, rating, runtime, votes, metascore, box office, awards, cast, crew)
+- **Cloudflare Turnstile bot protection** on login, register, password reset, and email verification forms
 - **Seasons & episodes** nested under series
 - **Taxonomies:** Genres, categories, languages, countries (many-to-many)
 - **Status workflow:** Draft → Published → Archived, with featured/exclusive flags
@@ -201,7 +202,7 @@ All settings in `/admin-panel/settings/` are stored in the `site_settings` table
 - **Seed helpers:** `_seed_user()`, `_seed_movie()`, etc. in `tests/conftest.py`
 - **No internal mocks:** Only external services (IMDb scraper) are stubbed
 - **Regression tests:** Every bug fix gets a test that would have caught it
-- **Run before commit:** `uv run pytest -q` (151 tests in ~35s)
+- **Run before commit:** `uv run pytest -q` (156 tests in ~35s)
 - **Coverage target:** 85%+ (current: ~85%)
 
 ### Points System Rules
