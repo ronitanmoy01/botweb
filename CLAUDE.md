@@ -193,9 +193,11 @@ All settings in `/admin-panel/settings/` are stored in the `site_settings` table
 - **Role gates:** Admin routes use `require_roles(Role.ADMIN)` or `Role.SUPER_ADMIN` dependency
 - **Password rules:** Min length configurable (default 12), max 128, enforced by `password_problem()` in `app/core/security.py`
 - **Login lockout:** 5 failures → 15min lockout (tracked in-memory via `login_locked()`, per email)
+- **Bot protection:** Cloudflare Turnstile on login, register, forgot-password, and resend-verification. Verified server-side in `app/core/turnstile.py` against success, action, and hostname. Fails closed. Skipped when `MOVIEHUB_TURNSTILE_SECRET_KEY` is blank.
 - **Session security:** HttpOnly, SameSite=Lax, HTTPS-only in production, 14-day max age
-- **Secrets:** Never commit `.env`; use `MOVIEHUB_SECRET_KEY` from env (startup fails in production if unchanged from dev placeholder)
+- **Secrets:** Never commit `.env`; use `MOVIEHUB_SECRET_KEY` from env (startup fails in production if unchanged from dev placeholder). The Turnstile secret is server-only and goes in `.env`/deployment secrets, never in source.
 - **User input:** Always escaped in templates (Jinja autoescape on), validated in routes (Pydantic, SQLAlchemy filters)
+- **CSP:** Allows `challenges.cloudflare.com` for script, connect, and frame so Turnstile can load
 
 ### Testing Strategy
 - **Integration-first:** Use `TestClient`, hit real routes, temp SQLite DB per test
@@ -296,10 +298,13 @@ All settings use `MOVIEHUB_*` prefix. See `.env.example` for full list with inli
 - `MOVIEHUB_PASSWORD_RESET_TOKEN_EXPIRE_MINUTES` (30) / `MOVIEHUB_EMAIL_VERIFICATION_TOKEN_EXPIRE_HOURS` (24)
 - `MOVIEHUB_EMAIL_MAX_RETRIES` (3) / `MOVIEHUB_EMAIL_WORKER_INTERVAL_SECONDS` (10)
 - `MOVIEHUB_RESEND_VERIFICATION_COOLDOWN_SECONDS` (60)
+- `MOVIEHUB_TURNSTILE_SITE_KEY` — public site key (safe to commit); empty disables the widget
+- `MOVIEHUB_TURNSTILE_SECRET_KEY` — server-only secret; empty skips verification
+- `MOVIEHUB_TURNSTILE_HOSTNAME` — exact hostname Cloudflare must report (e.g. `moviehub.of.to`); blank derives from `APP_BASE_URL`
 
 **Panel-editable subset:** Site name, base URL, registration mode, verification, password length, all points values, SMTP config (except USE_TLS and TIMEOUT)
 
-**Env-only (require restart, not in panel):** `ENVIRONMENT`, `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, `UPLOADS_DIR`, `MAX_UPLOAD_BYTES`, `SMTP_USE_TLS`, `SMTP_TIMEOUT`, token lifetimes, email retry/interval
+**Env-only (require restart, not in panel):** `ENVIRONMENT`, `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, `UPLOADS_DIR`, `MAX_UPLOAD_BYTES`, `SMTP_USE_TLS`, `SMTP_TIMEOUT`, token lifetimes, email retry/interval, all `TURNSTILE_*` values
 
 ---
 

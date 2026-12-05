@@ -2,7 +2,7 @@
 
 **Last updated:** December 2026  
 **Migration head:** `b8c9d0e1f2a4`  
-**Tests:** 151 passing
+**Tests:** 156 passing
 
 ## Before anything else
 
@@ -55,6 +55,11 @@ MOVIEHUB_EMAIL_VERIFICATION_TOKEN_EXPIRE_HOURS=24
 # Email delivery (script-time only)
 MOVIEHUB_EMAIL_MAX_RETRIES=3
 MOVIEHUB_EMAIL_WORKER_INTERVAL_SECONDS=10
+
+# Cloudflare Turnstile bot protection (login/register/reset/resend forms)
+MOVIEHUB_TURNSTILE_SITE_KEY=0x4AAAAAAGg-H2h7Q3hX-jNb   # public, safe to commit
+MOVIEHUB_TURNSTILE_SECRET_KEY=<rotated-secret-from-dashboard>  # server-only, never commit
+MOVIEHUB_TURNSTILE_HOSTNAME=yourdomain.com             # exact hostname; leave blank to derive from APP_BASE_URL
 ```
 
 Generate secret key:

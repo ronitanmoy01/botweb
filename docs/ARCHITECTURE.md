@@ -10,7 +10,7 @@
 - pwdlib (Argon2id) and itsdangerous for auth
 - aiosmtplib for async SMTP, background email worker
 - curl-cffi for IMDb scraping (sync, wrapped in `asyncio.to_thread`)
-- pytest with FastAPI `TestClient` (httpx transport), 151 tests
+- pytest with FastAPI `TestClient` (httpx transport), 156 tests
 - Dependency management: uv
 
 No Node, React, Django, or separate frontend build.
@@ -101,7 +101,7 @@ templates/
   emails/                     verification.html, invitation.html, password_reset.html, test_email.html
 static/css/app.css            Minimal overrides (Tailwind CDN does the rest)
 migrations/                   Alembic (async env, metadata = Base.metadata)
-tests/                        conftest.py (temp DB, test client), test_*.py (151 tests)
+tests/                        conftest.py (temp DB, test client), test_*.py (156 tests)
 docs/                         This file, PRD.md, DATABASE_SCHEMA.md, DESIGN_SYSTEM.md, IMPLEMENTATION_PLAN.md, TESTING.md
 ```
 
@@ -266,7 +266,7 @@ Strict-Transport-Security: max-age=31536000; includeSubDomains (production only)
 - **DB isolation:** Each test gets a temp SQLite file, schema created via `Base.metadata.create_all()`, cleaned up after
 - **Test client:** FastAPI `TestClient` (httpx transport), `with TestClient(app) as client:`
 - **Factories:** Seed helpers in conftest (`_seed_user()`, `_seed_movie()`, etc.)
-- **Coverage:** 151 tests, ~85% line coverage (run `pytest --cov=app`)
+- **Coverage:** 156 tests, ~85% line coverage (run `pytest --cov=app`)
 - **Test categories:**
   - `test_foundation.py`: healthz, homepage, 404
   - `test_auth.py`: login, register, logout, CSRF, password reset, email verification, settings save

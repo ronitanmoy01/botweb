@@ -2,7 +2,7 @@
 
 **Status:** All planned phases implemented  
 **Last updated:** December 2026  
-**Tests:** 151 passing (0 failures)  
+**Tests:** 156 passing (0 failures)  
 **Migration head:** `b8c9d0e1f2a4` (15 migrations)
 
 ## What Was Built
@@ -125,7 +125,7 @@ botweb/
 │   ├── emails/        verification, invitation, password_reset, test_email
 │   └── components/    header, footer
 ├── migrations/        15 Alembic revisions
-├── tests/             151 tests across 16 files
+├── tests/             156 tests across 16 files
 ├── docs/              PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
 │                      IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, this file
 ├── static/css/
@@ -207,4 +207,4 @@ These were considered and left out; none are needed for the site to function:
 
 All planned phases are implemented and tested. The application is deployable — the only blockers are owner decisions (content rights, hosting), not missing functionality.
 
-151 tests pass. Migrations are at head. Settings work end to end.
+156 tests pass. Migrations are at head. Settings work end to end.

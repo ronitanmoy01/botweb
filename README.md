@@ -75,7 +75,7 @@ Never `Base.metadata.create_all()` against a real database.
 **Tests**
 
 ```bash
-uv run pytest -q            # 151 tests, ~35s
+uv run pytest -q            # 156 tests, ~35s
 uv run pytest tests/test_vault.py -q
 ```
 
@@ -109,7 +109,7 @@ app/
 templates/       45 Jinja2 templates (public, auth, member, community, admin, emails)
 static/          CSS overrides; Tailwind via CDN
 migrations/      15 Alembic revisions — head b8c9d0e1f2a4
-tests/           151 tests, 16 files
+tests/           156 tests, 16 files
 docs/            PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
                  IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ```

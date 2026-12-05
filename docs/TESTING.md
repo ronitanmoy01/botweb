@@ -1,7 +1,7 @@
 # MovieHub — Testing
 
 **Last updated:** December 2026  
-**Test count:** 151 passing  
+**Test count:** 156 passing  
 **Coverage:** ~85% line coverage
 
 ## Test Strategy
@@ -10,7 +10,7 @@ MovieHub uses **integration-first testing**: hit real HTTP routes with FastAPI's
 
 **Why:**
 - Catches integration bugs (template rendering, session middleware, DB transactions)
-- Fast enough (151 tests in ~35s)
+- Fast enough (156 tests in ~35s)
 - No test doubles needed for repos/services (the stack is thin)
 - SQLite in a temp file, zero setup
 
@@ -346,7 +346,7 @@ uv run pytest tests/ -q || exit 1
 2. **Real DB:** SQLite temp file, no in-memory mocks
 3. **No internal mocks:** Only external services (IMDb) stubbed
 4. **Regression-proof:** Every bug fix gets a test
-5. **Fast:** 151 tests in ~35s (acceptable for pre-commit)
+5. **Fast:** 156 tests in ~35s (acceptable for pre-commit)
 6. **Readable:** Test names describe behavior (`test_member_upload_creates_draft_title_and_pending_links`)
 
 ## Anti-Patterns (Avoid)
