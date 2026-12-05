@@ -73,7 +73,7 @@ async def resend_verification(
 
     # Turnstile bot check
     turnstile_token = request._form.get("cf-turnstile-response", "")
-    if not await verify_turnstile(turnstile_token, request.client.host if request.client else None):
+    if not await verify_turnstile(turnstile_token, "resend-verification", request.client.host if request.client else None):
         return _render(request, _PENDING, "Verify email", status_code=403, errors=["Bot check failed. Please try again."])
 
     if _is_verified(user):
