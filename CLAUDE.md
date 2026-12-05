@@ -55,7 +55,7 @@ Visit `http://localhost:8000` and log in with your super admin credentials.
 botweb/
 ├── app/
 │   ├── core/              Config (Settings), database (async engine), templating (Jinja2), security (Argon2, CSRF)
-│   ├── models/            SQLAlchemy models (33 tables: users, catalog, community, vault, email, tokens, analytics, audit, settings)
+│   ├── models/            SQLAlchemy models (25 tables: users, catalog, community, vault, email, tokens, analytics, audit, settings)
 │   ├── services/          Business logic (points ledger, invitations, vault, email worker, site_settings, media uploads)
 │   ├── routers/           HTTP routes grouped by audience:
 │   │   ├── public/        Home, catalog (movies/series), search, person detail
@@ -65,10 +65,10 @@ botweb/
 │   │   └── admin/         Dashboard, settings, movies, series, taxonomies, users, vault, moderation, audit, analytics
 │   ├── dependencies/      FastAPI dependencies (get_current_user, require_roles, CSRF helpers)
 │   └── scripts/           CLI tools (create_admin, import_imdb, add_points)
-├── templates/             Jinja2 HTML (62 templates: public, auth, member, community, admin, emails, components)
+├── templates/             Jinja2 HTML (64 templates: public, auth, member, community, admin, emails, components)
 ├── static/                Minimal CSS overrides (Tailwind does the rest)
-├── migrations/            Alembic async migrations (15 revisions, head b8c9d0e1f2a4)
-├── tests/                 pytest (156 tests across 16 files)
+├── migrations/            Alembic async migrations (17 revisions, head b8c9d0e1f2a4)
+├── tests/                 pytest (156 tests across 17 files)
 ├── docs/                  PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM, IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ├── .env.example           All MOVIEHUB_* env vars documented
 ├── CLAUDE.md              This file
@@ -331,7 +331,7 @@ Comprehensive docs in `docs/`:
 |------|---------|
 | **PRD.md** | Product requirements, features, user flows, success metrics, out-of-scope |
 | **ARCHITECTURE.md** | Stack decisions, layout, auth, security headers, deployment considerations |
-| **DATABASE_SCHEMA.md** | 33 tables with full DDL, indexes, FKs, migration history, conventions |
+| **DATABASE_SCHEMA.md** | 25 tables with full DDL, indexes, FKs, migration history, conventions |
 | **DESIGN_SYSTEM.md** | Colors, typography, spacing, components (buttons, cards, forms), accessibility |
 | **IMPLEMENTATION_PLAN.md** | 11 build phases with deliverables, test counts, migration order, decision log |
 | **TESTING.md** | Test strategy (integration-first), fixtures, patterns, coverage, debugging, CI |

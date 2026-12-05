@@ -3,7 +3,7 @@
 **Status:** All planned phases implemented  
 **Last updated:** December 2026  
 **Tests:** 156 passing (0 failures)  
-**Migration head:** `b8c9d0e1f2a4` (15 migrations)
+**Migration head:** `b8c9d0e1f2a4` (17 migrations)
 
 ## What Was Built
 
@@ -124,8 +124,8 @@ botweb/
 │   ├── public/        home, lists, detail pages, search, person, help
 │   ├── emails/        verification, invitation, password_reset, test_email
 │   └── components/    header, footer
-├── migrations/        15 Alembic revisions
-├── tests/             156 tests across 16 files
+├── migrations/        17 Alembic revisions
+├── tests/             156 tests across 17 files
 ├── docs/              PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
 │                      IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, this file
 ├── static/css/

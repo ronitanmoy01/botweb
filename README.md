@@ -101,15 +101,15 @@ uv run python -m app.scripts.add_points user@example.com 500 "contest winner"
 ```
 app/
   core/          config, async database, templating, security (Argon2, CSRF)
-  models/        33 tables — users, catalog, community, vault, email, tokens, audit, settings
+  models/        25 tables — users, catalog, community, vault, email, tokens, audit, settings
   services/      points, invitations, vault, email + worker, site_settings, media
   routers/       public · auth · member · community · admin
   dependencies/  current user, role gates, CSRF
   scripts/       create_admin, import_imdb, add_points
 templates/       45 Jinja2 templates (public, auth, member, community, admin, emails)
 static/          CSS overrides; Tailwind via CDN
-migrations/      15 Alembic revisions — head b8c9d0e1f2a4
-tests/           156 tests, 16 files
+migrations/      17 Alembic revisions — head b8c9d0e1f2a4
+tests/           156 tests, 17 files
 docs/            PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
                  IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ```
@@ -159,7 +159,7 @@ sudo systemctl restart moviehub
 |---|---|
 | [PRD](docs/PRD.md) | Requirements, user flows, success metrics |
 | [Architecture](docs/ARCHITECTURE.md) | Stack, layout, auth, security headers, deployment |
-| [Database schema](docs/DATABASE_SCHEMA.md) | 33 tables, indexes, FKs, migration history |
+| [Database schema](docs/DATABASE_SCHEMA.md) | 25 tables, indexes, FKs, migration history |
 | [Design system](docs/DESIGN_SYSTEM.md) | Colors, type, components, accessibility |
 | [Implementation plan](docs/IMPLEMENTATION_PLAN.md) | Build phases and decision log |
 | [Testing](docs/TESTING.md) | Strategy, fixtures, coverage, debugging |
