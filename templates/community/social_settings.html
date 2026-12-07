@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="mx-auto max-w-2xl px-4 py-8">
+  <h1 class="mb-6 text-3xl font-bold">Messaging Privacy</h1>
+
+  {% if flash_message %}
+  <div class="mb-4 rounded border border-accent/20 bg-accent/10 px-4 py-3 text-sm">{{ flash_message }}</div>
+  {% endif %}
+
+  <form method="post" action="/settings/privacy/" class="space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+    {% for value, label, desc in options %}
+    <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-white/10 p-4 hover:bg-white/5 {% if current == value %}bg-accent/10 border-accent/20{% endif %}">
+      <input type="radio" name="message_privacy" value="{{ value }}" {% if current == value %}checked{% endif %} class="mt-1">
+      <div>
+        <div class="font-semibold">{{ label }}</div>
+        <div class="text-sm text-gray-400">{{ desc }}</div>
+      </div>
+    </label>
+    {% endfor %}
+
+    <button type="submit" class="rounded bg-accent/80 px-6 py-2 text-sm font-semibold hover:bg-accent">Save Changes</button>
+  </form>
+
+  <div class="mt-6 rounded border border-white/10 bg-surface/50 p-4 text-sm text-gray-400">
+    <strong>Note:</strong> Blocking a user always prevents messaging, regardless of this setting. Changes apply immediately to new and existing conversations.
+  </div>
+</section>
+{% endblock %}

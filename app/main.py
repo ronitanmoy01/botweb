@@ -9,9 +9,9 @@ from app.core.config import BASE_DIR, get_settings
 from app.core.templating import templates
 from app.dependencies.auth import get_current_user
 from app.routers import health, seo
-from app.routers.admin import analytics as admin_analytics, applications as admin_applications, audit as admin_audit, contributions as admin_contributions, dashboard, mail_log, moderation, movies as admin_movies, series as admin_series, settings as admin_settings, taxonomies as admin_taxonomies, users as admin_users, vault as admin_vault
+from app.routers.admin import analytics as admin_analytics, applications as admin_applications, audit as admin_audit, contributions as admin_contributions, dashboard, mail_log, moderation, movies as admin_movies, series as admin_series, settings as admin_settings, social_moderation, taxonomies as admin_taxonomies, users as admin_users, vault as admin_vault
 from app.routers.auth import accounts, email_verification, password_reset, profile
-from app.routers.community import leaderboard, public_profile
+from app.routers.community import chat, leaderboard, members, messages, notifications, public_profile, social_friends, social_settings
 from app.routers.member import community as member_community, features as member_features, points as member_points, social as member_social
 from app.routers.public import catalog, home, person
 from app.services import email_worker
@@ -82,7 +82,7 @@ def create_app() -> FastAPI:
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com https://challenges.cloudflare.com; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https:; "
-            "connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+            "connect-src 'self' ws: wss: https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
         )
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -111,6 +111,12 @@ def create_app() -> FastAPI:
     app.include_router(member_social.router)
     app.include_router(leaderboard.router)
     app.include_router(public_profile.router)
+    app.include_router(members.router)
+    app.include_router(social_friends.router)
+    app.include_router(messages.router)
+    app.include_router(social_settings.router)
+    app.include_router(notifications.router)
+    app.include_router(chat.router)
     app.include_router(admin_settings.router)
     app.include_router(mail_log.router)
     app.include_router(admin_applications.router)
@@ -124,6 +130,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_users.router)
     app.include_router(admin_audit.router)
     app.include_router(admin_analytics.router)
+    app.include_router(social_moderation.router)
 
     @app.exception_handler(404)
     async def not_found(request: Request, exc):

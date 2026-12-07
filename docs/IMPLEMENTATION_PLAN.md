@@ -1,7 +1,7 @@
 # MovieHub — Implementation Plan
 
 **Last updated:** December 2026  
-**Status:** Phases 1–10 complete (171 tests passing)
+**Status:** Phases 1–11 complete (191 tests passing, 28 social)
 
 ## Overview
 
@@ -165,7 +165,43 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 
 **Key feature:** All settings in one place, changes apply immediately (no restart), survive restarts (DB-persisted)
 
-## Phase 11 — SEO & Polish
+## Phase 11 — Social System (Friends, Messaging, Real-Time Chat)
+
+**Status:** ✓ Complete (28 tests)
+
+- `app/models/friends.py`: FriendRequest, Friendship, UserBlock
+- `app/models/messaging.py`: Conversation, ConversationMember, Message, MessageDeletion, Notification, UserReport
+- `app/services/social_permissions.py`: can_view_member, is_blocked, can_message, privacy_of
+- `app/services/friends.py`: send/accept/reject/cancel requests, remove_friend, reciprocal handling
+- `app/services/messaging.py`: get_or_create_conversation, send_message, load_history, mark_read, mute/unmute, delete_for_me
+- `app/services/notifications.py`: create_notification, unread_count, mark_read
+- `app/services/presence.py`: In-process presence registry + DB last_seen persistence
+- `app/services/chat_events.py`: Pydantic event schemas
+- `app/services/reports.py`: create/review/dismiss report
+- `app/core/websocket.py`: ConnectionManager (in-process, per-user socket sets, send_to_user, broadcast)
+- `app/dependencies/websocket_auth.py`: authenticate_websocket (session auth + Origin check)
+- `app/routers/community/members.py`: Member directory (paginated, search, online/friend/block state)
+- `app/routers/community/social_friends.py`: Friends/requests/blocked lists + POST actions
+- `app/routers/community/messages.py`: Inbox, conversation, history, search, mute/unmute, mark-read
+- `app/routers/community/social_settings.py`: Privacy settings (everyone/friends_only/nobody)
+- `app/routers/community/notifications.py`: List, unread count, mark-read
+- `app/routers/community/chat.py`: WebSocket /ws/chat/ (session auth, Origin check, event loop)
+- `app/routers/admin/social_moderation.py`: Reported messages queue
+- `static/js/chat.js`: WebSocket client, reconnect w/ backoff, typing, receipts, scroll, composer
+- `static/js/presence.js`: Presence heartbeat
+- `templates/community/`: members, friends, friend_requests, blocked_users, social_settings, notifications
+- `templates/messaging/`: inbox, conversation, search
+- `templates/admin/social_reports.html`: Admin moderation queue
+- Migration `f80dcd6777d3`: All social tables
+- Migration `f81e9a2b6c4d5`: user_reports table
+
+**Tests:** send/accept/reject/cancel/remove, block overrides all, everyone/friends_only/nobody + immediate effect, conversation create/reuse, send/persist/paginate, search+privacy, mute persists, mark-read cursor, notifications, unauthorized access, admin moderation audits
+
+**WebSocket:** Auto-connect on `/messages/` pages, authenticated via session, Origin-checked, `message.send/new/ack`, `typing.start/stop`, `presence.update`, `friend.request/accepted`, `notification.new`, heartbeat w/ 30s ping, reconnect w/ exponential backoff
+
+**Deployment constraint:** Connection manager is in-process → **single app worker** required for real-time. Multi-worker broadcasting needs Redis Pub/Sub (not implemented).
+
+## Phase 12 — SEO & Polish
 
 **Status:** ✓ Complete
 
@@ -181,17 +217,17 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 
 ## Current State
 
-**Test suite:** 171 tests passing  
-**Lines of code:** ~8,500 (app + tests)  
-**Migrations:** 16 (head `036cc075c39f`)  
-**Templates:** 45 (public, auth, member, community, admin, emails)
+**Test suite:** 191 tests passing (28 social), ~51s  
+**Lines of code:** ~12,000 (app + tests)  
+**Migrations:** 19 (head `f81e9a2b6c4d5`)  
+**Templates:** 64 (public, auth, member, community, messaging, admin, emails)
 
 **Deployed:** No (local dev only)  
 **Production-ready:** Yes (except content rights confirmation, hosting decision)
 
 ## Known Limitations
 
-1. **Email worker in-process:** For multi-worker deployments (gunicorn -w 4), only one worker should run the email loop (use a distributed lock or dedicated worker process)
+1. **Email worker + real-time chat in-process:** For multi-worker deployments (gunicorn -w 4), email worker can send duplicates and WebSocket connections split across workers (live messages won't cross them). Run one app process, or add Redis Pub/Sub for chat + `SELECT … FOR UPDATE SKIP LOCKED` for email.
 2. **No Redis caching:** Page load times depend on DB query speed; cache layer deferred until traffic justifies it
 3. **IMDb scraper fragile:** Cloudflare blocks can break scraping; fallback to manual fields, or add TMDB API
 4. **No JSON-LD:** Structured data for SEO (schema.org Movie/TVSeries) not implemented
@@ -201,27 +237,27 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 
 ## Future Phases (Not Started)
 
-### Phase 12 — Testing & Quality
+### Phase 13 — Testing & Quality
 - Increase test coverage to 90%
 - Add integration tests (playwright/selenium for e2e)
 - Property-based testing for points calculations
 - Load testing (locust, k6)
 
-### Phase 13 — Performance & Caching
+### Phase 14 — Performance & Caching
 - Redis for session store + page cache
 - CDN for static assets + posters
 - Database query optimization (eager loading, index tuning)
 - Image thumbnails (Pillow, WebP conversion)
 
-### Phase 14 — Advanced Features
-- Real-time notifications (WebSocket or SSE)
+### Phase 15 — Advanced Features
+- Multi-worker real-time (Redis Pub/Sub for WebSocket broadcasting)
 - Advanced search (PostgreSQL full-text, faceted filters)
 - User recommendations (collaborative filtering)
 - Multi-language UI (i18n via Babel)
 - Public API (REST/GraphQL for external clients)
 - Mobile apps (React Native, Flutter)
 
-### Phase 15 — DevOps & Deployment
+### Phase 16 — DevOps & Deployment
 - Docker + docker-compose
 - CI/CD (GitHub Actions, automated tests + deploy)
 - Monitoring (Sentry, Prometheus)
@@ -258,9 +294,11 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
   → c9d0e1f2a3b4 (points note, drop lifetime)
   → d0e1f2a3b4c5 (review/comment moderation)
   → 036cc075c39f (avatar fields on users)
+  → f80dcd6777d3 (social system tables)
+  → f81e9a2b6c4d5 (user_reports)
 ```
 
-**Head:** `036cc075c39f`
+**Head:** `f81e9a2b6c4d5`
 
 ## Key Decisions Log
 

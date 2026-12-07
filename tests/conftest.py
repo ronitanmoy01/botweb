@@ -45,6 +45,8 @@ def _isolate_state():
     from app.models.catalog import Movie, Series
     from app.models.community import Invitation, RegistrationApplication
     from app.models.email import EmailOutbox
+    from app.models.friends import FriendRequest, Friendship, UserBlock, UserPresence
+    from app.models.messaging import Conversation, MessageReport, UserReport
     from app.models.site_settings import SiteSetting
     from app.models.user import User
     from app.models.vault import VaultLink
@@ -57,6 +59,8 @@ def _isolate_state():
             # Applications point at users with SET NULL, and the outbox has no
             # user FK at all, so both need an explicit delete. Vault links point
             # at both titles and users, so they cascade on either side.
+            # Social: conversations/messages/notifications cascade from users;
+            # friend requests, friendships, blocks and reports need explicit delete.
             await session.execute(delete(Movie))
             await session.execute(delete(Series))
             await session.execute(delete(EmailOutbox))
@@ -64,6 +68,13 @@ def _isolate_state():
             await session.execute(delete(Invitation))
             await session.execute(delete(SiteSetting))
             await session.execute(delete(VaultLink))
+            await session.execute(delete(MessageReport))
+            await session.execute(delete(UserReport))
+            await session.execute(delete(Conversation))
+            await session.execute(delete(FriendRequest))
+            await session.execute(delete(Friendship))
+            await session.execute(delete(UserBlock))
+            await session.execute(delete(UserPresence))
             await session.execute(delete(User))
             await session.commit()
         await engine.dispose()

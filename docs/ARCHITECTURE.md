@@ -10,7 +10,7 @@
 - pwdlib (Argon2id) and itsdangerous for auth
 - aiosmtplib for async SMTP, background email worker
 - curl-cffi for IMDb scraping (sync, wrapped in `asyncio.to_thread`)
-- pytest with FastAPI `TestClient` (httpx transport), 171 tests
+- pytest with FastAPI `TestClient` (httpx transport), 191 tests (28 social)
 - Dependency management: uv
 
 No Node, React, Django, or separate frontend build.
@@ -36,6 +36,8 @@ app/
     analytics.py              View
     audit.py                  AuditLog
     site_settings.py          SiteSetting
+    friends.py                FriendRequest, Friendship, UserBlock
+    messaging.py              Conversation, ConversationMember, Message, MessageDeletion, Notification, UserReport
   services/
     admin_log.py              log_action(session, actor, action, target, detail)
     analytics.py              is_bot(), record_view()
@@ -50,6 +52,13 @@ app/
     tokens.py                 new_token(), consume_token()
     validation.py             valid_uuids()
     vault.py                  Vault link query helpers
+    social_permissions.py     can_view_member(), is_blocked(), can_message(), privacy_of()
+    friends.py                send_request(), accept_request(), reject_request(), cancel_request(), remove_friend(), status_between()
+    messaging.py              get_or_create_conversation(), send_message(), load_history(), mark_read(), mute/unmute(), delete_for_me(), search_messages()
+    notifications.py          create_notification(), unread_count(), mark_read(), mark_all_read()
+    presence.py               In-process presence registry + DB last_seen persistence
+    chat_events.py            Pydantic event schemas + build_event() envelope
+    reports.py                create/review/dismiss report, audit via admin_log
   dependencies/
     auth.py                   get_current_user(), require_roles(), get_csrf_token(), check_csrf()
   routers/
@@ -71,6 +80,12 @@ app/
     community/
       leaderboard.py          GET /leaderboard/
       public_profile.py       GET /member/{name}/
+      members.py              GET /members/ (paginated directory)
+      social_friends.py       GET/POST /friends/, /friends/requests/, /friends/blocked/
+      messages.py             GET/POST /messages/, /messages/{user_id}/
+      social_settings.py      GET/POST /settings/privacy/
+      notifications.py        GET/POST /notifications/
+      chat.py                 WebSocket /ws/chat/
     admin/
       dashboard.py            GET /admin-panel/ (stats dashboard)
       settings.py             GET/POST /admin-panel/settings/ (unified system settings)
@@ -85,6 +100,7 @@ app/
       moderation.py           GET/POST /admin-panel/moderation/ (reviews, comments)
       audit.py                GET /admin-panel/audit/ (audit log)
       analytics.py            GET /admin-panel/analytics/ (view counts)
+      social_moderation.py    GET/POST /admin-panel/social-reports/ (reported messages)
   scripts/
     create_admin.py           CLI: create super_admin user
     import_imdb.py            IMDb scraper (sync, curl-cffi), scrape(), save_title(), enrich_title()
@@ -95,15 +111,18 @@ templates/
   public/                     home.html, movies_list.html, movie_detail.html, series_list.html, series_detail.html, search.html, person.html, help.html
   auth/                       login.html, register.html, profile.html, edit_profile.html, forgot_password.html, reset_password.html
   member/                     contribute.html, invites.html, favorites.html, watchlist.html
-  community/                  leaderboard.html, member_profile.html
-  admin/                      base.html, dashboard.html, settings.html, mail_log.html, movies_list.html, movie_form.html, series_list.html, series_form.html, taxonomies.html, users.html, applications.html, contributions.html, vault.html, vault_titles.html, vault_title.html, moderation.html, audit.html, analytics.html
+  community/                  leaderboard.html, member_profile.html, members.html, friends.html, friend_requests.html, blocked_users.html, social_settings.html, notifications.html
+  messaging/                  inbox.html, conversation.html, search.html
+  admin/                      base.html, dashboard.html, settings.html, mail_log.html, movies_list.html, movie_form.html, series_list.html, series_form.html, taxonomies.html, users.html, applications.html, contributions.html, vault.html, vault_titles.html, vault_title.html, moderation.html, audit.html, analytics.html, social_reports.html
   admin/partials/             sidebar.html
   components/                 header.html, footer.html
   macros/                     avatar.html (user_avatar macro)
   emails/                     verification.html, invitation.html, password_reset.html, test_email.html
-static/css/app.css            Minimal overrides (Tailwind CDN does the rest)
-migrations/                   Alembic (async env, metadata = Base.metadata)
-tests/                        conftest.py (temp DB, test client), test_*.py (171 tests)
+static/
+  css/app.css                 Minimal overrides (Tailwind CDN does the rest)
+  js/                         chat.js (WebSocket client), presence.js
+migrations/                   Alembic (async env, metadata = Base.metadata), 19 revisions
+tests/                        conftest.py (temp DB, test client), test_*.py (191 tests: 23 files, 28 social)
 docs/                         This file, PRD.md, DATABASE_SCHEMA.md, DESIGN_SYSTEM.md, IMPLEMENTATION_PLAN.md, TESTING.md
 ```
 
@@ -229,6 +248,110 @@ Strict-Transport-Security: max-age=31536000; includeSubDomains (production only)
 - **Expiry:** Configurable hours in settings, default 72h
 - **Status:** `pending` → `accepted` (used) / `revoked` (canceled) / `expired` (timeout)
 
+## Social System
+
+Friends, member discovery, one-to-one private messaging, notifications, presence, and moderation. All real-time features run in-process and require a **single app worker** (see Deployment Considerations).
+
+### Features
+
+**Friend management**
+- Send, accept, reject, cancel friend requests. If B already requested A, A's send resolves to an immediate friendship (reciprocal handling).
+- Block removes the friendship, cancels pending requests in both directions, and prevents all future interaction.
+- Member discovery at `/members/`: paginated directory with search, avatars, role badges, and per-viewer online/friend/block state.
+
+**Private messaging**
+- One-to-one conversations between any two members, gated by privacy (not just friendship).
+- Privacy modes (`users.message_privacy`): `everyone` (default), `friends_only`, `nobody`. Read live on every send.
+- Cursor-paginated history, full-text search over your own conversations, per-conversation mute, and delete-for-me (hides a message from your view only).
+- A **Message** button appears on `/members/` and `/member/{username}/` whenever `can_message` allows it, independently of friendship status.
+
+**Real-time chat (WebSocket)** — see the protocol below.
+
+**Notifications**
+- Types: `friend_request_received`, `friend_request_accepted`, `new_message`. In-app only (no email/push).
+- Unread badge in the header (desktop + mobile). Individual or mark-all-read. Muted conversations suppress new-message notifications.
+
+**Moderation**
+- Members report messages (in their own conversations) and user profiles.
+- Admin queue `/admin-panel/social/reports/` (SUPER_ADMIN/ADMIN only) with CSRF-protected resolve/dismiss, every action written to `audit_log`.
+
+### Models (`app/models/`)
+
+- **friends.py**: `FriendRequest` (requester, recipient, status), `Friendship` (canonical pair `user_a < user_b`), `UserBlock`, `UserPresence`
+- **messaging.py**: `Conversation` (canonical pair), `ConversationMember` (per-user mute + read cursor), `Message`, `MessageDeletion`, `Notification`, `MessageReport`, `UserReport`
+- **user.py**: `message_privacy` column (`everyone` / `friends_only` / `nobody`, default `everyone`)
+
+### Services (`app/services/`)
+
+- **friends.py**: `send_request`, `accept_request`, `reject_request`, `cancel_request`, `remove_friend`, `block_user`, `unblock_user`, `status_between`
+- **messaging.py**: `get_or_create_conversation`, `send_message` (idempotent), `load_history` (cursor pagination), `mark_read`, `conversation_unread`, `inbox`, `search_messages`, `delete_for_me`, `set_muted`
+- **social_permissions.py**: `can_view_member`, `is_blocked`, `are_friends`, `can_message` (block → active → privacy, in that order)
+- **presence.py**: `set_online`, `set_offline`, `last_seen`, `is_online_in_db`
+- **notifications.py**: `create_notification`, `unread_count`, `list_notifications`, `mark_read`, `mark_all_read`
+- **reports.py**: `create_report`, `create_user_report`, `list_pending`, `review`, `review_user_report`
+- **chat_events.py**: Pydantic schemas for every WebSocket event + envelope builder
+
+### HTTP routes (`app/routers/community/`)
+
+- **members.py**: `GET /members/` — directory, search
+- **social_friends.py**: `GET /friends/`, `/friends/requests/`, `/friends/blocked/` + POST actions (send/accept/reject/cancel/remove/block/unblock)
+- **messages.py**: `GET /messages/` inbox, `GET /messages/{user_id}/` conversation, `GET /messages/search/`, `POST /report/user/` + POST actions (send/read/mute/delete)
+- **social_settings.py**: `GET/POST /settings/privacy/`
+- **notifications.py**: `GET /notifications/`, mark-read, mark-all-read
+- **chat.py**: `GET /ws/chat/` WebSocket endpoint
+- **public_profile.py**: `GET /member/{username}/` enriched with `friendship_status` and `message_allowed`
+- **admin/social_moderation.py**: `GET /admin-panel/social/reports/` message + user report queues
+
+### WebSocket protocol (`/ws/chat/`)
+
+Authenticated by the session cookie — no token exchange. `app/dependencies/websocket_auth.py` reads `scope["session"]["user_id"]` and verifies the user is active; `app/core/websocket.py` holds the in-process `ConnectionManager` (user_id → list of sockets).
+
+**Envelope** — every frame, both directions:
+```json
+{ "type": "message.new", "event_id": "<uuid hex>", "timestamp": "<ISO-8601 UTC>", "data": { } }
+```
+`event_id` lets a client de-duplicate; `timestamp` is not stored (DB columns are naive UTC).
+
+**Handshake**: session user must exist and be active (else `close(1008)`); `Origin`'s `(scheme, netloc)` must match `app_base_url` (else refused); on accept, register socket, set presence online, send `connection.ready {user_id}`; heartbeat pings every 30s.
+
+**Inbound** (validated against `chat_events.InboundEvent` before any DB access; payload bounded to 20 000 chars):
+
+| type | data | effect |
+|---|---|---|
+| `heartbeat.ping` | `{}` | reply `heartbeat.pong` |
+| `message.send` | `conversation_id`, `content` (1–4000), `client_msg_id`? | persist then broadcast |
+| `message.read` | `conversation_id`, `message_id` | advance read cursor, notify sender |
+| `typing.start` | `conversation_id` | forward to other participant (throttled) |
+| `typing.stop` | `conversation_id` | forward, never throttled |
+
+**`message.send` ordering — persist before broadcast**: confirm sender is a conversation member → re-check `can_message` (block/active/privacy re-evaluated on every send) → persist via `messaging.send_message` (idempotent on `client_msg_id`) → broadcast `message.new` to the other participant → if any socket accepted and `delivered_at` unset, stamp it and send `message.delivered` → always send `message.ack` with the persisted `message_id` and the client's `client_msg_id`. A message is durable even if the recipient is offline.
+
+**Outbound**: `connection.ready`, `heartbeat.ping/pong`, `message.new`, `message.ack`, `message.delivered`, `message.read`, `typing.start/stop`, `error`.
+
+**Typing throttle**: one forwarded `typing.start` per user+conversation per 2s (`TYPING_THROTTLE_SECONDS`); `typing.stop` always passes so the indicator cannot stick.
+
+**Disconnect**: cancel heartbeat, drop socket, clear typing state, and — only if it was the user's last connection — write presence offline and close the session (exception-safe so a failed write cannot leak the session).
+
+**Client** (`static/js/chat.js`, loaded from `templates/base.html`): auto-connects on `/messages/` pages, reconnects with exponential backoff (1s → 30s) plus jitter, intercepts the composer (socket when open, HTTP POST fallback otherwise), and appends received `message.new` frames to `#messages-container`.
+
+### Social security
+
+- **Auth**: HTTP routes use `get_current_user`; every social POST calls `check_csrf` (no exempt endpoint). WebSocket reads `scope["session"]["user_id"]` — the cookie is signed with the same secret, no separate token. No client identity is trusted; the server always uses the session user, never a frame's asserted `user_id`.
+- **Authorization re-evaluated on every action**: `can_message` (block → active → privacy) on each send, conversation membership on each socket event, block checks before opening history, admin review gated by `require_roles`.
+- **Block overrides everything**: blocks messaging, friend requests, typing events, and presence visibility. History rows are retained for the other participant and moderators.
+- **Message privacy**: delete-for-me writes a `MessageDeletion` row (other copy untouched). Reported content renders only in the admin queue (restricted access, audited). Reasons capped at 500 chars, content at 4000, frames at 20 000.
+- **Audit**: `log_action()` queues a row and does not commit — every caller commits after; `reports.review`/`review_user_report` queue then commit (`message_report.review`, `user_report.review`).
+- **XSS**: Jinja autoescape on; the WebSocket client inserts message content via `textContent`, never `innerHTML` on raw input.
+- **Datetime convention**: DB columns are `TIMESTAMP WITHOUT TIME ZONE`; every social service writes naive UTC via `_utcnow()` (`datetime.now(timezone.utc).replace(tzinfo=None)`). Writing an aware datetime 500s against Postgres — this broke `POST /friends/accept/` once. New social code must use `_utcnow()`; never introduce `datetime.utcnow()` or tz-aware values.
+
+### Social known limits
+
+- Single-worker only: the in-process `ConnectionManager` splits sockets across workers; multi-worker broadcasting needs Redis Pub/Sub (not implemented).
+- No push notifications, no group conversations, no message editing, no file attachments, no emoji picker.
+- Typing, presence, and read-receipt events are tracked server-side but have limited UI (badges only).
+- No abuse throttling on report creation.
+- Presence and typing state are lost on process restart by design.
+
 ## Avatar System
 
 Users set profile pictures with public HTTPS image URLs. MovieHub stores **only the URL** in PostgreSQL — no uploads, no local files, no proxy.
@@ -285,7 +408,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 - **DB isolation:** Each test gets a temp SQLite file, schema created via `Base.metadata.create_all()`, cleaned up after
 - **Test client:** FastAPI `TestClient` (httpx transport), `with TestClient(app) as client:`
 - **Factories:** Seed helpers in conftest (`_seed_user()`, `_seed_movie()`, etc.)
-- **Coverage:** 171 tests, ~85% line coverage (run `pytest --cov=app`)
+- **Coverage:** 191 tests (28 social), ~85% line coverage (run `pytest --cov=app`)
 - **Test categories:**
   - `test_foundation.py`: healthz, homepage, 404
   - `test_auth.py`: login, register, logout, CSRF, password reset, email verification, settings save
@@ -297,13 +420,17 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
   - `test_uploads.py`: poster/backdrop upload
   - `test_timezone.py`: local_dt filter, email timestamp formatting
   - `test_security_fixes.py`: CSRF, login lockout, password validation
+  - `test_social_friends.py`: send/accept/reject/cancel/remove requests, block/unblock, reciprocal handling
+  - `test_social_messaging.py`: send message, load history, mark read, mute/unmute, delete-for-me, search, privacy gates
+  - `test_social_pages.py`: members directory, friends list, inbox, conversation, notifications, social settings
+  - `test_social_reports.py`: report message, admin moderation, audit
 
 ## Deployment Considerations
 
 - **Database:** PostgreSQL 14+ (Neon, Supabase, AWS RDS)
 - **Migrations:** `alembic upgrade head` on every deploy
 - **Static files:** Mount `/static` and `/uploads` via Starlette, or serve via CDN (Cloudflare, S3+CloudFront)
-- **Email worker:** Runs in-process, no Celery/RQ needed; for multi-worker setups, only one worker should run the email loop (use a lock or dedicated worker process)
+- **Email worker + WebSocket chat:** Both run in-process. **Run one app process** for single-server deployments. Multi-worker setups require Redis Pub/Sub for chat broadcasting and `SELECT … FOR UPDATE SKIP LOCKED` for email claiming.
 - **Secret key:** Generate via `python -c "import secrets; print(secrets.token_urlsafe(32))"`, set `MOVIEHUB_SECRET_KEY`
 - **HTTPS:** Reverse proxy (Caddy, Nginx) handles TLS, app sets `https_only=True` in production
 - **Health check:** `/healthz` endpoint for orchestrator liveness probe

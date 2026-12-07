@@ -12,16 +12,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.templating import templates
+from app.dependencies.auth import get_current_user
 from app.models.community import Contribution, ContributionStatus
 from app.models.user import User
-from app.services import reputation
+from app.services import friends, reputation
+from app.services.social_permissions import can_message
 
 router = APIRouter(include_in_schema=False)
 
 
 @router.get("/member/{username}/", response_class=HTMLResponse)
 async def member_profile(
-    request: Request, username: str, session: AsyncSession = Depends(get_session)
+    request: Request,
+    username: str,
+    session: AsyncSession = Depends(get_session),
+    current_user: User | None = Depends(get_current_user),
 ) -> HTMLResponse:
     user = await session.scalar(select(User).where(User.display_name == username))
     if user is None or not user.is_active:
@@ -31,6 +36,14 @@ async def member_profile(
     contributions = (
         await session.scalars(select(Contribution).where(Contribution.user_id == user.id, Contribution.status == ContributionStatus.APPROVED))
     ).all()
+
+    # Social context for the logged-in viewer.
+    friendship_status = None
+    message_allowed = False
+    if current_user and current_user.id != user.id:
+        friendship_status = await friends.status_between(session, current_user.id, user.id)
+        # Independent of friendship: block, self, and privacy decide the Message button.
+        message_allowed = await can_message(session, current_user, user)
 
     return templates.TemplateResponse(
         request,
@@ -42,5 +55,7 @@ async def member_profile(
             "rank": rank,
             "approved_contributions": contributions,
             "no_index": user.role == "user" and user.points_balance == 0,
+            "friendship_status": friendship_status,
+            "message_allowed": message_allowed,
         },
     )

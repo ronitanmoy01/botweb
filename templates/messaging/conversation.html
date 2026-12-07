@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="mx-auto max-w-4xl px-4 py-8" id="chat-root"
+         data-conversation-id="{{ conversation.id }}"
+         data-other-id="{{ other.id }}"
+         data-current-user-id="{{ current_user.id }}"
+         data-timezone="{{ local_tz_name }}">
+  <div class="mb-6 flex items-center justify-between gap-4">
+    <div class="flex items-center gap-3">
+      <a href="/messages/" class="text-accent hover:underline">← Messages</a>
+      <img src="{{ avatar_url(other) }}" alt="{{ other.display_name or other.email.split('@')[0] }}" class="h-10 w-10 rounded-full object-cover" referrerpolicy="no-referrer" onerror="this.src='{{ fallback_avatar_url(other) }}'">
+      <div>
+        <h1 class="text-2xl font-bold">{{ other.display_name or other.email.split('@')[0] }}</h1>
+        <p class="text-sm text-gray-400">{{ other.role.value }}</p>
+      </div>
+    </div>
+    <form method="post" action="/messages/{{ other.id }}/mute/">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="muted" value="{% if muted %}0{% else %}1{% endif %}">
+      <button type="submit" class="rounded border border-white/10 px-4 py-2 text-sm hover:bg-white/5">
+        {% if muted %}Unmute{% else %}Mute{% endif %}
+      </button>
+    </form>
+  </div>
+
+  <div id="messages-container" class="mb-2 max-h-[60vh] space-y-3 overflow-y-auto rounded-lg border border-white/10 bg-surface p-4">
+    {% include "messaging/partials/message_list.html" %}
+  </div>
+
+  <p id="typing-indicator" class="mb-2 hidden min-h-[1.25rem] px-1 text-xs text-gray-400" role="status" aria-live="polite"></p>
+
+  <form method="post" action="/messages/{{ other.id }}/send/" class="flex gap-2" id="composer">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <textarea name="content" id="composer-input" placeholder="Type a message..." class="flex-1 rounded border border-white/10 bg-surface px-4 py-2 text-sm text-white placeholder:text-gray-500" rows="2" maxlength="4000" required></textarea>
+    <button type="submit" class="rounded bg-accent px-6 py-2 font-semibold text-black hover:bg-accent/90">Send</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="mx-auto max-w-4xl px-4 py-8">
+  <h1 class="mb-6 text-3xl font-bold">Friend Requests</h1>
+
+  {% if flash_message %}
+  <div class="mb-4 rounded border border-accent/20 bg-accent/10 px-4 py-3 text-sm">{{ flash_message }}</div>
+  {% endif %}
+
+  <h2 class="mb-3 text-lg font-semibold">Incoming ({{ incoming|length }})</h2>
+  {% if incoming %}
+  <div class="mb-6 space-y-3">
+    {% for item in incoming %}
+    <div class="flex items-center justify-between rounded-lg border border-white/10 bg-surface p-4">
+      <div class="flex items-center gap-3">
+        <img src="{{ avatar_url(item.user) }}" alt="{{ item.user.display_name or item.user.email.split('@')[0] }}" class="h-12 w-12 rounded-full object-cover" referrerpolicy="no-referrer" onerror="this.src='{{ fallback_avatar_url(item.user) }}'">
+        <div>
+          <a href="/member/{{ item.user.display_name }}/" class="font-semibold text-white hover:text-accent">{{ item.user.display_name or item.user.email.split('@')[0] }}</a>
+          <div class="text-xs text-gray-400">{{ item.request.created_at|local_dt }}</div>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <form method="post" action="/friends/accept/" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="request_id" value="{{ item.request.id }}">
+          <button type="submit" class="rounded bg-accent/80 px-4 py-2 text-sm font-semibold hover:bg-accent">Accept</button>
+        </form>
+        <form method="post" action="/friends/reject/" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="request_id" value="{{ item.request.id }}">
+          <button type="submit" class="rounded border border-white/10 px-4 py-2 text-sm hover:bg-white/5">Reject</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="mb-6 text-sm text-gray-400">No incoming requests.</p>
+  {% endif %}
+
+  <h2 class="mb-3 text-lg font-semibold">Outgoing ({{ outgoing|length }})</h2>
+  {% if outgoing %}
+  <div class="space-y-3">
+    {% for item in outgoing %}
+    <div class="flex items-center justify-between rounded-lg border border-white/10 bg-surface p-4">
+      <div class="flex items-center gap-3">
+        <img src="{{ avatar_url(item.user) }}" alt="{{ item.user.display_name or item.user.email.split('@')[0] }}" class="h-12 w-12 rounded-full object-cover" referrerpolicy="no-referrer" onerror="this.src='{{ fallback_avatar_url(item.user) }}'">
+        <div>
+          <a href="/member/{{ item.user.display_name }}/" class="font-semibold text-white hover:text-accent">{{ item.user.display_name or item.user.email.split('@')[0] }}</a>
+          <div class="text-xs text-gray-400">Sent {{ item.request.created_at|local_dt }}</div>
+        </div>
+      </div>
+      <form method="post" action="/friends/cancel/" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="request_id" value="{{ item.request.id }}">
+        <button type="submit" class="rounded border border-white/10 px-4 py-2 text-sm hover:bg-white/5">Cancel</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="text-sm text-gray-400">No outgoing requests.</p>
+  {% endif %}
+</section>
+{% endblock %}

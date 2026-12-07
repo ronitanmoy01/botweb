@@ -1,7 +1,7 @@
 # MovieHub — Database Schema
 
 **Last updated:** December 2026  
-**Migration head:** `036cc075c39f`
+**Migration head:** `f81e9a2b6c4d5` | **Tests:** 191 passing (28 social)
 
 All tables use:
 - `CHAR(32)` for IDs (lowercase hex UUIDs without hyphens)
@@ -259,6 +259,146 @@ Secure watch links per movie/series, moderated by admins.
 
 ## Social Features
 
+**Friends, real-time messaging, member directory, and notifications.** Migration `f80dcd6777d3` adds the social tables + `users.message_privacy`; follow-up `f81e9a2b6c4d5` adds `user_reports`.
+
+**Conventions**: All `created_at` / `*_at` columns are `TIMESTAMP WITHOUT TIME ZONE` (naive UTC). Every service writes `datetime.now(timezone.utc).replace(tzinfo=None)` via a `_utcnow()` helper. Writing an aware datetime raises `can't subtract offset-naive and offset-aware datetimes` on Postgres — this was a real 500 on `POST /friends/accept/`.
+
+### friend_requests
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| id | CHAR(32) | PK | |
+| requester_id | CHAR(32) | FK(users), NN, indexed | |
+| recipient_id | CHAR(32) | FK(users), NN, indexed | |
+| status | VARCHAR(16) | NN, default 'pending', indexed | pending/accepted/rejected/canceled |
+| created_at | DATETIME | NN | server default now() |
+| decided_at | DATETIME | NULL | naive UTC |
+
+`CHECK requester_id != recipient_id`, `UNIQUE (requester_id, recipient_id)`. One row per pair; reciprocity resolved in service by accepting, not inserting a second row.
+
+### friendships
+
+Canonical ordered pair — always exactly one row per pair.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| id | CHAR(32) | PK | |
+| user_a_id | CHAR(32) | FK(users), NN, indexed | |
+| user_b_id | CHAR(32) | FK(users), NN, indexed | |
+| created_at | DATETIME | NN | server default now() |
+
+`CHECK user_a_id < user_b_id`, `UNIQUE (user_a_id, user_b_id)`. Services sort IDs before writing.
+
+### user_blocks
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| blocker_id | CHAR(32) | FK(users), NN, indexed | |
+| blocked_id | CHAR(32) | FK(users), NN, indexed | |
+| created_at | DATETIME | NN | server default now() |
+
+`CHECK blocker_id != blocked_id`, `UNIQUE (blocker_id, blocked_id)`. Blocking removes friendship, cancels pending requests in both directions, checked before every send.
+
+### user_presence
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| user_id | CHAR(32) | PK FK(users) | one row per user |
+| is_online | BOOLEAN | NN, default False | |
+| last_seen_at | DATETIME | NULL | naive UTC |
+| updated_at | DATETIME | NN | server default now() |
+
+Written on WebSocket connect/disconnect. Single-process view — see deployment note in ARCHITECTURE.md.
+
+### conversations
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| id | CHAR(32) | PK | |
+| user_a_id | CHAR(32) | FK(users), NN, indexed | |
+| user_b_id | CHAR(32) | FK(users), NN, indexed | |
+| created_at | DATETIME | NN, indexed | server default now() |
+| last_message_at | DATETIME | NULL, indexed | inbox sort |
+
+`CHECK user_a_id < user_b_id`, `UNIQUE (user_a_id, user_b_id)`. Two users initiating at the same instant create one conversation.
+
+### conversation_members
+
+Exactly two rows per conversation. Per-user state lives here.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| conversation_id | CHAR(32) | FK(conversations), NN, indexed | CASCADE |
+| user_id | CHAR(32) | FK(users), NN, indexed | CASCADE |
+| muted | BOOLEAN | NN, default False | suppresses new-message notifications |
+| last_read_message_id | CHAR(32) | FK(messages) SET NULL, indexed | read cursor |
+| last_read_at | DATETIME | NULL | naive UTC |
+| joined_at | DATETIME | NN | server default now() |
+
+`UNIQUE (conversation_id, user_id)`.
+
+### messages
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| id | CHAR(32) | PK | |
+| conversation_id | CHAR(32) | FK(conversations), NN, indexed | CASCADE |
+| sender_id | CHAR(32) | FK(users), NN, indexed | CASCADE |
+| content | TEXT | NN | max 4000 chars (Pydantic) |
+| client_msg_id | VARCHAR(64) | NULL, indexed | client-generated idempotency key |
+| created_at | DATETIME | NN, indexed | server default now() |
+| delivered_at | DATETIME | NULL | naive UTC, set when a recipient socket accepted |
+
+`UNIQUE (sender_id, client_msg_id)` (idempotent retries). Composite index `(conversation_id, created_at)` backs history pagination.
+
+### message_deletions
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| message_id | CHAR(32) | FK(messages), NN, indexed | CASCADE |
+| user_id | CHAR(32) | FK(users), NN, indexed | CASCADE |
+| deleted_at | DATETIME | NN | server default now() |
+
+`UNIQUE (message_id, user_id)`. One row hides that copy for that user; other participant keeps theirs.
+
+### notifications
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| id | CHAR(32) | PK | |
+| recipient_id | CHAR(32) | FK(users), NN, indexed | CASCADE |
+| actor_id | CHAR(32) | FK(users) SET NULL | nullable |
+| type | VARCHAR(64) | NN | friend_request_received / friend_request_accepted / new_message |
+| payload | TEXT | NN, default '{}' | JSON string |
+| is_read | BOOLEAN | NN, default False | |
+| created_at | DATETIME | NN, indexed | server default now() |
+
+Composite index `(recipient_id, is_read)` serves the unread badge.
+
+### message_reports
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| id | CHAR(32) | PK | |
+| reporter_id | CHAR(32) | FK(users), NN, indexed | CASCADE |
+| message_id | CHAR(32) | FK(messages), NN, indexed | CASCADE |
+| reason | VARCHAR(500) | NN | |
+| status | VARCHAR(16) | NN, default 'pending', indexed | pending/resolved/dismissed |
+| reviewed_by | CHAR(32) | FK(users) SET NULL | nullable |
+| review_note | VARCHAR(500) | NN, default '' | |
+| created_at | DATETIME | NN, indexed | server default now() |
+| reviewed_at | DATETIME | NULL | naive UTC |
+
+`UNIQUE (message_id, reporter_id)` — one report per message per reporter.
+
+### user_reports
+
+Same shape as `message_reports`, except `reported_user_id` instead of `message_id` and no unique constraint (a reporter may re-report the same member after a dismissal).
+
+### users.message_privacy
+
+Added by `f80dcd6777d3`: `VARCHAR(16)`, server default `'everyone'`. Values: `everyone` / `friends_only` / `nobody`. Read on every send.
+
 ### favorites
 Member's saved titles.
 
@@ -462,8 +602,10 @@ View tracking (visitor_id cookie, bot-filtered).
 | c9d0e1f2a3b4 | Add note to points_ledger and drop users.points_lifetime | b8c9d0e1f2a4 |
 | d0e1f2a3b4c5 | Add moderation_note and is_hidden to reviews and comments | c9d0e1f2a3b4 |
 | 036cc075c39f | Add avatar fields to users | d0e1f2a3b4c5 |
+| f80dcd6777d3 | Add social system tables (friends, messaging, notifications) | 036cc075c39f |
+| f81e9a2b6c4d5 | Add user_reports table | f80dcd6777d3 |
 
-**Current head:** `036cc075c39f`
+**Current head:** `f81e9a2b6c4d5`
 
 ---
 

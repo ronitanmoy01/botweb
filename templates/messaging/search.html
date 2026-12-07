@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="mx-auto max-w-4xl px-4 py-8">
+  <div class="mb-6">
+    <h1 class="mb-4 text-3xl font-bold">Search Messages</h1>
+    <form method="get" action="/messages/search/" class="flex gap-2">
+      <input type="text" name="q" value="{{ query }}" placeholder="Search your conversations..." class="flex-1 rounded border border-white/10 bg-surface px-4 py-2 text-sm">
+      <button type="submit" class="rounded border border-white/10 px-4 py-2 text-sm hover:bg-white/5">Search</button>
+    </form>
+  </div>
+
+  {% if query %}
+    {% if results %}
+      <div class="mb-4 text-sm text-gray-400">Found {{ total }} message{% if total != 1 %}s{% endif %}</div>
+      <div class="space-y-4">
+        {% for message in results %}
+        <div class="rounded-lg border border-white/10 bg-surface p-4">
+          <div class="mb-2 flex items-center gap-2 text-sm text-gray-400">
+            <span>{{ message.created_at|local_dt }}</span>
+            <span>•</span>
+            <a href="/messages/{{ message.sender_id }}/" class="text-accent hover:underline">View conversation</a>
+          </div>
+          <p class="text-white">{{ message.content }}</p>
+        </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="text-sm text-gray-400">No messages found for "{{ query }}".</p>
+    {% endif %}
+  {% else %}
+    <p class="text-sm text-gray-400">Enter a search term to find messages in your conversations.</p>
+  {% endif %}
+</section>
+{% endblock %}

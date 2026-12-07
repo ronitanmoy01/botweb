@@ -2,7 +2,7 @@
 
 A movie and TV series discovery platform with community-contributed watch links, moderation, and a points-based reputation system.
 
-FastAPI · SQLAlchemy 2 (async) · Jinja2 · HTMX · Tailwind · PostgreSQL
+FastAPI · SQLAlchemy 2 (async) · Jinja2 · HTMX · Tailwind · PostgreSQL | **193 tests passing**
 
 ---
 
@@ -12,7 +12,7 @@ FastAPI · SQLAlchemy 2 (async) · Jinja2 · HTMX · Tailwind · PostgreSQL
 
 **Secure vault** — Each title carries 2–10 watch links behind a click-to-reveal panel, attributed to the member who added them. Submissions run through a moderation queue; trusted members can be granted auto-approve. Approved links pay out points.
 
-**Community** — Invite-based or public registration with an admin approval queue, optional email verification, favorites, watchlist, reviews, comments, profiles, and a leaderboard that includes staff.
+**Community & Social** — Invite-based or public registration with an admin approval queue, optional email verification, favorites, watchlist, reviews, comments, public profiles, leaderboard, friends system (send/accept/reject requests, block/unblock), real-time one-to-one messaging (WebSocket with typing indicators and read receipts), member directory with online status, and notifications (friend requests, messages).
 
 **Points** — An immutable, idempotent ledger (credit / charge / reserve / release). Members earn on approved contributions and verified invitees, and spend on invites and display-name changes.
 
@@ -75,8 +75,9 @@ Never `Base.metadata.create_all()` against a real database.
 **Tests**
 
 ```bash
-uv run pytest -q            # 156 tests, ~35s
+uv run pytest -q            # 193 tests, ~51s
 uv run pytest tests/test_vault.py -q
+uv run pytest tests/test_social_*.py -q   # 28 social tests
 ```
 
 Integration-first: real routes, real (temporary SQLite) database, external services stubbed. Every bug fix lands with a test that would have caught it.
@@ -108,8 +109,8 @@ app/
   scripts/       create_admin, import_imdb, add_points
 templates/       45 Jinja2 templates (public, auth, member, community, admin, emails)
 static/          CSS overrides; Tailwind via CDN
-migrations/      17 Alembic revisions — head d0e1f2a3b4c5
-tests/           156 tests, 17 files
+migrations/      19 Alembic revisions — head f81e9a2b6c4d5
+tests/           193 tests, 23 files
 docs/            PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
                  IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ```
@@ -134,7 +135,7 @@ docs/            PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
 
 | Limitation | Why it matters | Fix |
 |---|---|---|
-| Email worker runs in-process | `--workers > 1` can send duplicates | Run one app process, or add `SKIP LOCKED` claiming |
+| Email worker + real-time chat run in-process | `--workers > 1` can send duplicate emails and splits WebSocket connections | Run one app process, or add Redis Pub/Sub for chat + `SKIP LOCKED` for email |
 | SMTP password stored plaintext in `site_settings` | Anyone with DB read access can see it | Leave the panel field blank and keep it in `.env` |
 | CSP allows `unsafe-inline` | Templates use inline handlers | Move JS to external files |
 | IMDb scraper depends on curl-cffi | Cloudflare changes can break import | Falls back to manual entry; TMDB API is the alternative |

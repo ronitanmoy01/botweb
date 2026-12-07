@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="mx-auto max-w-4xl px-4 py-8">
+  <div class="mb-6 flex items-center justify-between gap-4">
+    <h1 class="text-3xl font-bold">Friends</h1>
+    <div class="flex gap-2">
+      <a href="/friends/requests/" class="rounded border border-white/10 px-4 py-2 text-sm hover:bg-white/5">Requests</a>
+      <a href="/friends/blocked/" class="rounded border border-white/10 px-4 py-2 text-sm hover:bg-white/5">Blocked</a>
+    </div>
+  </div>
+
+  {% if flash_message %}
+  <div class="mb-4 rounded border border-accent/20 bg-accent/10 px-4 py-3 text-sm">{{ flash_message }}</div>
+  {% endif %}
+
+  {% if friends %}
+  <div class="space-y-3">
+    {% for item in friends %}
+    <div class="flex items-center justify-between rounded-lg border border-white/10 bg-surface p-4">
+      <div class="flex items-center gap-3">
+        <img src="{{ avatar_url(item.user) }}" alt="{{ item.user.display_name or item.user.email.split('@')[0] }}" class="h-12 w-12 rounded-full object-cover" referrerpolicy="no-referrer" onerror="this.src='{{ fallback_avatar_url(item.user) }}'">
+        <div>
+          <a href="/member/{{ item.user.display_name }}/" class="font-semibold text-white hover:text-accent">{{ item.user.display_name or item.user.email.split('@')[0] }}</a>
+          <div class="text-xs text-gray-400">Friends since {{ item.friendship.created_at|local_dt|default('Unknown') }}</div>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <a href="/messages/{{ item.user.id }}/" class="rounded bg-accent/80 px-4 py-2 text-sm font-semibold hover:bg-accent">Message</a>
+        <form method="post" action="/friends/remove/" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="friend_id" value="{{ item.user.id }}">
+          <button type="submit" class="rounded border border-white/10 px-4 py-2 text-sm hover:bg-white/5" onclick="return confirm('Remove this friend?')">Remove</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="text-sm text-gray-400">You have no friends yet. Visit the <a href="/members/" class="text-accent hover:underline">members directory</a> to find people.</p>
+  {% endif %}
+</section>
+{% endblock %}

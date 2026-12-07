@@ -42,5 +42,7 @@ class User(Base):
     avatar_url: Mapped[str | None] = mapped_column(String(2048), default=None)
     avatar_source: Mapped[str | None] = mapped_column(String(32), default=None)
     avatar_updated_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    # Who may start a conversation with this user: everyone / friends_only / nobody.
+    message_privacy: Mapped[str] = mapped_column(String(16), default="everyone", server_default="everyone")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

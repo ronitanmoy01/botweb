@@ -1,0 +1,111 @@
+{% extends "admin/base.html" %}
+
+{% block content %}
+<div class="mb-6 flex items-center justify-between">
+  <h1 class="text-3xl font-bold">Social Reports</h1>
+</div>
+
+<div class="mb-8">
+  <h2 class="mb-4 text-xl font-semibold">Message Reports</h2>
+  {% if message_reports %}
+  <div class="overflow-x-auto rounded-lg border border-white/10 bg-surface">
+    <table class="w-full">
+      <thead class="border-b border-white/10 bg-black/20">
+        <tr>
+          <th class="px-6 py-3 text-left text-sm font-semibold">Reported Message</th>
+          <th class="px-6 py-3 text-left text-sm font-semibold">Reporter</th>
+          <th class="px-6 py-3 text-left text-sm font-semibold">Reason</th>
+          <th class="px-6 py-3 text-left text-sm font-semibold">Date</th>
+          <th class="px-6 py-3 text-left text-sm font-semibold">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-white/10">
+        {% for item in message_reports %}
+        <tr class="hover:bg-white/5">
+          <td class="px-6 py-4 text-sm">
+            <div class="max-w-md truncate">{{ item.message.content }}</div>
+          </td>
+          <td class="px-6 py-4 text-sm">{{ item.reporter.display_name or item.reporter.email.split('@')[0] }}</td>
+          <td class="px-6 py-4 text-sm">{{ item.report.reason }}</td>
+          <td class="px-6 py-4 text-sm text-gray-400">{{ item.report.created_at|local_dt }}</td>
+          <td class="px-6 py-4">
+            <div class="flex gap-2">
+              <form method="post" action="/admin-panel/social/reports/review/">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="report_id" value="{{ item.report.id }}">
+                <input type="hidden" name="action" value="resolve">
+                <button type="submit" class="rounded bg-green-600 px-3 py-1 text-xs font-semibold hover:bg-green-700">Resolve</button>
+              </form>
+              <form method="post" action="/admin-panel/social/reports/review/">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="report_id" value="{{ item.report.id }}">
+                <input type="hidden" name="action" value="dismiss">
+                <button type="submit" class="rounded bg-gray-600 px-3 py-1 text-xs font-semibold hover:bg-gray-700">Dismiss</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="rounded-lg border border-white/10 bg-surface p-8 text-center">
+    <p class="text-gray-400">No pending message reports.</p>
+  </div>
+  {% endif %}
+</div>
+
+<div>
+  <h2 class="mb-4 text-xl font-semibold">User Reports</h2>
+  {% if user_reports %}
+  <div class="overflow-x-auto rounded-lg border border-white/10 bg-surface">
+    <table class="w-full">
+      <thead class="border-b border-white/10 bg-black/20">
+        <tr>
+          <th class="px-6 py-3 text-left text-sm font-semibold">Reported User</th>
+          <th class="px-6 py-3 text-left text-sm font-semibold">Reporter</th>
+          <th class="px-6 py-3 text-left text-sm font-semibold">Reason</th>
+          <th class="px-6 py-3 text-left text-sm font-semibold">Date</th>
+          <th class="px-6 py-3 text-left text-sm font-semibold">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-white/10">
+        {% for item in user_reports %}
+        <tr class="hover:bg-white/5">
+          <td class="px-6 py-4 text-sm">
+            <a href="/member/{{ item.reported.display_name or item.reported.email.split('@')[0] }}/" class="text-accent hover:underline">
+              {{ item.reported.display_name or item.reported.email.split('@')[0] }}
+            </a>
+          </td>
+          <td class="px-6 py-4 text-sm">{{ item.reporter.display_name or item.reporter.email.split('@')[0] }}</td>
+          <td class="px-6 py-4 text-sm">{{ item.report.reason }}</td>
+          <td class="px-6 py-4 text-sm text-gray-400">{{ item.report.created_at|local_dt }}</td>
+          <td class="px-6 py-4">
+            <div class="flex gap-2">
+              <form method="post" action="/admin-panel/social/user-reports/review/">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="report_id" value="{{ item.report.id }}">
+                <input type="hidden" name="action" value="resolve">
+                <button type="submit" class="rounded bg-green-600 px-3 py-1 text-xs font-semibold hover:bg-green-700">Resolve</button>
+              </form>
+              <form method="post" action="/admin-panel/social/user-reports/review/">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="report_id" value="{{ item.report.id }}">
+                <input type="hidden" name="action" value="dismiss">
+                <button type="submit" class="rounded bg-gray-600 px-3 py-1 text-xs font-semibold hover:bg-gray-700">Dismiss</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="rounded-lg border border-white/10 bg-surface p-8 text-center">
+    <p class="text-gray-400">No pending user reports.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

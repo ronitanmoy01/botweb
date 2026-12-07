@@ -1,0 +1,13 @@
+{% if messages %}
+{% for message in messages %}
+<div class="flex {% if message.sender_id == current_user.id %}justify-end{% endif %}">
+  <div class="max-w-[75%] rounded-lg px-4 py-2 text-sm {% if message.sender_id == current_user.id %}bg-accent/80 text-black{% else %}bg-surface border border-white/10 text-white{% endif %}"
+       data-message-id="{{ message.id }}">
+    {{ message.content }}
+    <div class="mt-1 text-[10px] {% if message.sender_id == current_user.id %}text-black/60{% else %}text-gray-500{% endif %}">
+      {{ message.created_at|format_dt }}
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% endif %}

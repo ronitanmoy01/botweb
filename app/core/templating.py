@@ -14,6 +14,9 @@ def _page_context(request: Request) -> dict:
         "current_user": getattr(request.state, "current_user", None),
         "admin_roles": ADMIN_ROLES,
         "csrf_token": get_csrf_token(request),
+        "unread_messages": getattr(request.state, "unread_messages", 0),
+        "unread_notifications": getattr(request.state, "unread_notifications", 0),
+        "pending_friend_requests": getattr(request.state, "pending_friend_requests", 0),
     }
 
 
@@ -127,7 +130,31 @@ def format_local_dt(value, fmt: str) -> str:
     return _local_dt(value).strftime(fmt) if value else ""
 
 
+def _format_dt(value):
+    """Format datetime in professional 12-hour format: Dec 7, 2024, 8:01 PM."""
+    dt = _local_dt(value)
+    if dt is None:
+        return ""
+    # Built manually: %-d/%-I (no zero-pad) is glibc-only and crashes on Windows.
+    hour = dt.hour % 12 or 12
+    ampm = "AM" if dt.hour < 12 else "PM"
+    return f"{dt.strftime('%b')} {dt.day}, {dt.year}, {hour}:{dt.minute:02d} {ampm}"
+
+
 templates.env.filters["local_dt"] = _local_dt
+templates.env.filters["format_dt"] = _format_dt
+
+
+def _from_json(value: str) -> dict:
+    """Parse JSON payload string, return empty dict on error."""
+    import json
+    try:
+        return json.loads(value) if value else {}
+    except (json.JSONDecodeError, TypeError):
+        return {}
+
+
+templates.env.filters["from_json"] = _from_json
 
 
 def _avatar_url(user) -> str:

@@ -1,0 +1,260 @@
+"""Friends, friend requests, and blocking management."""
+
+import uuid
+
+from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_session
+from app.core.templating import templates
+from app.dependencies.auth import check_csrf, get_current_user
+from app.models.friends import FriendRequest, FriendRequestStatus, Friendship, UserBlock
+from app.models.user import User
+from app.services import friends, notifications, social_permissions
+from app.models.messaging import NotificationType
+import json
+
+router = APIRouter(include_in_schema=False)
+
+
+@router.get("/friends/", response_class=HTMLResponse)
+async def friends_list(
+    request: Request, q: str = Query(""), user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> HTMLResponse:
+    """List accepted friends with search, online status, and actions."""
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+
+    # Friendship pairs where user is either user_a or user_b
+    stmt = select(Friendship).where(or_(Friendship.user_a_id == user.id, Friendship.user_b_id == user.id))
+    rows = (await session.scalars(stmt)).all()
+
+    friend_list = []
+    for friendship in rows:
+        friend_id = friendship.user_b_id if friendship.user_a_id == user.id else friendship.user_a_id
+        friend = await session.get(User, friend_id)
+        if friend is None or not friend.is_active:
+            continue
+        if q.strip() and q.lower() not in (friend.display_name or "").lower():
+            continue
+        friend_list.append({"user": friend, "friendship": friendship})
+
+    friend_list.sort(key=lambda x: x["user"].display_name or x["user"].email)
+    return templates.TemplateResponse(
+        request,
+        "community/friends.html",
+        {"page_title": "Friends", "friends": friend_list, "query": q, "flash_message": request.session.pop("flash_message", None)},
+    )
+
+
+@router.get("/friends/requests/", response_class=HTMLResponse)
+async def friend_requests(
+    request: Request, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> HTMLResponse:
+    """Incoming and outgoing pending friend requests."""
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+
+    incoming = (
+        await session.scalars(
+            select(FriendRequest)
+            .where(FriendRequest.recipient_id == user.id, FriendRequest.status == FriendRequestStatus.PENDING)
+            .order_by(FriendRequest.created_at.desc())
+        )
+    ).all()
+    outgoing = (
+        await session.scalars(
+            select(FriendRequest)
+            .where(FriendRequest.requester_id == user.id, FriendRequest.status == FriendRequestStatus.PENDING)
+            .order_by(FriendRequest.created_at.desc())
+        )
+    ).all()
+
+    incoming_enriched = []
+    for req in incoming:
+        requester = await session.get(User, req.requester_id)
+        if requester:
+            incoming_enriched.append({"request": req, "user": requester})
+
+    outgoing_enriched = []
+    for req in outgoing:
+        recipient = await session.get(User, req.recipient_id)
+        if recipient:
+            outgoing_enriched.append({"request": req, "user": recipient})
+
+    return templates.TemplateResponse(
+        request,
+        "community/friend_requests.html",
+        {
+            "page_title": "Friend Requests",
+            "incoming": incoming_enriched,
+            "outgoing": outgoing_enriched,
+            "flash_message": request.session.pop("flash_message", None),
+        },
+    )
+
+
+@router.post("/friends/send/", response_model=None)
+async def send_friend_request(
+    request: Request,
+    recipient_id: str = Form(...),
+    csrf_token: str = Form(...),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> RedirectResponse:
+    check_csrf(request, csrf_token)
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+
+    recipient = await session.get(User, uuid.UUID(recipient_id))
+    if recipient is None:
+        request.session["flash_message"] = "Member not found."
+        return RedirectResponse(request.headers.get("referer", "/members/"), status_code=303)
+
+    ok, msg = await friends.send_request(session, user, recipient)
+    if ok and msg == "friendship_created":
+        # Reciprocal request accepted
+        await notifications.create_notification(session, recipient.id, NotificationType.FRIEND_REQUEST_ACCEPTED, user.id)
+        await session.commit()
+        request.session["flash_message"] = "Friendship created!"
+    elif ok:
+        await notifications.create_notification(session, recipient.id, NotificationType.FRIEND_REQUEST_RECEIVED, user.id)
+        await session.commit()
+        request.session["flash_message"] = "Friend request sent."
+    else:
+        request.session["flash_message"] = msg
+    return RedirectResponse(request.headers.get("referer", "/members/"), status_code=303)
+
+
+@router.post("/friends/accept/", response_model=None)
+async def accept_friend_request(
+    request: Request,
+    request_id: str = Form(...),
+    csrf_token: str = Form(...),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> RedirectResponse:
+    check_csrf(request, csrf_token)
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+
+    ok, msg = await friends.accept_request(session, user, uuid.UUID(request_id))
+    if ok:
+        # Notify the requester
+        req = await session.get(FriendRequest, uuid.UUID(request_id))
+        if req:
+            await notifications.create_notification(session, req.requester_id, NotificationType.FRIEND_REQUEST_ACCEPTED, user.id)
+            await session.commit()
+    request.session["flash_message"] = msg
+    return RedirectResponse("/friends/requests/", status_code=303)
+
+
+@router.post("/friends/reject/", response_model=None)
+async def reject_friend_request(
+    request: Request,
+    request_id: str = Form(...),
+    csrf_token: str = Form(...),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> RedirectResponse:
+    check_csrf(request, csrf_token)
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+
+    ok, msg = await friends.reject_request(session, user, uuid.UUID(request_id))
+    request.session["flash_message"] = msg
+    return RedirectResponse("/friends/requests/", status_code=303)
+
+
+@router.post("/friends/cancel/", response_model=None)
+async def cancel_friend_request(
+    request: Request,
+    request_id: str = Form(...),
+    csrf_token: str = Form(...),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> RedirectResponse:
+    check_csrf(request, csrf_token)
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+
+    ok, msg = await friends.cancel_request(session, user, uuid.UUID(request_id))
+    request.session["flash_message"] = msg
+    return RedirectResponse("/friends/requests/", status_code=303)
+
+
+@router.post("/friends/remove/", response_model=None)
+async def remove_friend_action(
+    request: Request,
+    friend_id: str = Form(...),
+    csrf_token: str = Form(...),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> RedirectResponse:
+    check_csrf(request, csrf_token)
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+
+    ok, msg = await friends.remove_friend(session, user, uuid.UUID(friend_id))
+    request.session["flash_message"] = msg
+    return RedirectResponse("/friends/", status_code=303)
+
+
+@router.get("/friends/blocked/", response_class=HTMLResponse)
+async def blocked_list(
+    request: Request, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+) -> HTMLResponse:
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+
+    blocks = (
+        await session.scalars(select(UserBlock).where(UserBlock.blocker_id == user.id).order_by(UserBlock.created_at.desc()))
+    ).all()
+
+    blocked = []
+    for block in blocks:
+        blocked_user = await session.get(User, block.blocked_id)
+        if blocked_user:
+            blocked.append({"block": block, "user": blocked_user})
+
+    return templates.TemplateResponse(
+        request,
+        "community/blocked_users.html",
+        {"page_title": "Blocked Users", "blocked": blocked, "flash_message": request.session.pop("flash_message", None)},
+    )
+
+
+@router.post("/friends/block/", response_model=None)
+async def block_user_action(
+    request: Request,
+    blocked_id: str = Form(...),
+    csrf_token: str = Form(...),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> RedirectResponse:
+    check_csrf(request, csrf_token)
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+
+    ok, msg = await friends.block_user(session, user, uuid.UUID(blocked_id))
+    request.session["flash_message"] = msg
+    return RedirectResponse(request.headers.get("referer", "/members/"), status_code=303)
+
+
+@router.post("/friends/unblock/", response_model=None)
+async def unblock_user_action(
+    request: Request,
+    blocked_id: str = Form(...),
+    csrf_token: str = Form(...),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> RedirectResponse:
+    check_csrf(request, csrf_token)
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+
+    ok, msg = await friends.unblock_user(session, user, uuid.UUID(blocked_id))
+    request.session["flash_message"] = msg
+    return RedirectResponse("/friends/blocked/", status_code=303)

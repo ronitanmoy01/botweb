@@ -1,7 +1,7 @@
 # MovieHub — Testing
 
 **Last updated:** December 2026  
-**Test count:** 171 passing  
+**Test count:** 193 passing (30 social)  
 **Coverage:** ~85% line coverage
 
 ## Test Strategy
@@ -35,6 +35,11 @@ tests/
   test_header.py                 # Header rendering, navigation
   test_import_imdb_route.py      # IMDb import endpoint
   test_admin_dashboard_links.py  # Dashboard links
+  test_social_friends.py         # Send/accept/reject/cancel/remove, reciprocal, block
+  test_social_messaging.py       # Conversation create, send, search, delete-for-me, privacy, idempotency
+  test_social_reports.py         # User report create, self-report refusal, admin review
+  test_social_pages.py           # Member profile controls, social pages render, WebSocket auth checks
+  _probe_social_routes.py        # Social GET routes redirect anonymous to login, /members/ public
 ```
 
 ## Conftest Setup
@@ -44,9 +49,10 @@ tests/
 1. Points `MOVIEHUB_DATABASE_URL` at a temp SQLite file (`tempfile.NamedTemporaryFile`)
 2. Sets `MOVIEHUB_ENVIRONMENT=test` (disables production secret check)
 3. Creates all tables via `Base.metadata.create_all()` (bypasses Alembic for speed)
-4. Provides `client` fixture: `with TestClient(app) as client: yield client`
-5. Provides seed helpers: `_seed_user()`, `_seed_movie()`, `_seed_series()`, etc.
-6. Cleans up temp DB after all tests
+4. `_isolate_state()` deletes every row before each test — **new models must be added to that delete list** (social models already there: `UserReport`, `MessageReport`, `Notification`, `MessageDeletion`, `Message`, `ConversationMember`, `Conversation`, `UserPresence`, `UserBlock`, `Friendship`, `FriendRequest`)
+5. Provides `client` fixture: `with TestClient(app) as client: yield client`
+6. Provides seed helpers: `_seed_user()`, `_seed_movie()`, `_seed_series()`, `_seed_friendship()`, etc.
+7. Cleans up temp DB after all tests
 
 **Key pattern:**
 ```python
@@ -143,11 +149,38 @@ def _seed_user(email: str, role: Role) -> User:
 - SQL injection: parameterized queries (SQLAlchemy handles)
 - XSS: user input escaped in templates (Jinja autoescape)
 
+### Social (test_social_*.py, _probe_social_routes.py)
+- **Friends** (test_social_friends.py): send/accept/reject/cancel/remove, reciprocal accept (B already requested A → A's send creates friendship), self-request refusal, block side effects (removes friendship, cancels pending requests)
+- **Messaging** (test_social_messaging.py): conversation creation and reuse (canonical pair), send persistence, blocked users, search, delete-for-me, `friends_only` privacy, `client_msg_id` idempotency
+- **Reports** (test_social_reports.py): user report creation, self-report refusal, admin review (status + `reviewed_by`)
+- **Pages** (test_social_pages.py): authenticated member profile shows friend/message controls, own profile hides them, authenticated social pages render (inbox, friends, notifications, privacy, admin queue), WebSocket auth checks (anon/foreign-origin refusal), Message button respects privacy
+- **Route probe** (_probe_social_routes.py): every social GET redirects anonymous to login, `/members/` is public
+
+**Coverage gaps** (untested):
+- Real WebSocket send/receive (no test opens `/ws/chat/`; persist-before-broadcast, delivered/ack sequencing, reconnect backoff all unverified end-to-end)
+- Presence and typing (server-side tracked, no assertions)
+- Read receipts (cursor advancement, sender notification untested)
+- Browser UI (no rendered-HTML assertions for action buttons, member directory cards, inbox items)
+- Multi-tab / multi-worker (out of scope by design)
+- Migration execution (`f80dcd6777d3` applied manually; `f81e9a2b6c4d5` unverified against Postgres — tests use `create_all`)
+
+**Regression guards in place**:
+- Naive-UTC datetime convention: every friend-request acceptance test would 500 on an aware `decided_at`
+- `test_duplicate_send_is_idempotent` guards `client_msg_id` unique constraint
+- `test_cannot_report_self` guards self-report refusal
+- `test_blocked_users_cannot_open_conversation` guards block redirect
+- `test_member_profile_message_button_respects_privacy` guards `can_message` permission checks
+
 ## Running Tests
 
 **Full suite:**
 ```bash
-uv run pytest -q
+uv run pytest -q  # 193 tests, ~51s
+```
+
+**Social tests only:**
+```bash
+uv run pytest tests/test_social_*.py tests/_probe_social_routes.py -q  # 30 tests
 ```
 
 **Single file:**
@@ -184,6 +217,7 @@ uv run pytest -x
 | `_seed_movie(title, published=True)` | Create a movie |
 | `_seed_series(title, published=True)` | Create a series |
 | `_seed_invitation(inviter, invitee_email)` | Create an invite |
+| `_seed_friendship(a, b)` | Create a friendship row |
 | `_login(client, email, password)` | Log in (posts to /login/) |
 | `_extract_csrf(html)` | Extract CSRF token from form |
 
@@ -265,6 +299,8 @@ Every bug fix gets a test:
 | Deferred reward double-credit | `test_instant_publish_does_not_double_credit_on_retry` | test_vault.py |
 | Settings not persisting | `test_site_settings_save_persists_and_applies` | test_auth.py |
 | Settings change not applying live | `test_settings_save_applies_values_live` | test_auth.py |
+| Friends acceptance naive datetime 500 | Covered by every acceptance test (would 500 if aware) | test_social_friends.py |
+| Message button ignores privacy | `test_member_profile_message_button_respects_privacy` | test_social_pages.py |
 
 ## Debugging Failed Tests
 
@@ -298,16 +334,21 @@ uv run pytest tests/test_auth.py::test_login_success -vv --tb=long
 - Points service
 - Vault routes
 - Settings routes
+- Friends service
+- Messaging service (send, history, search, delete-for-me)
 
 **Lower coverage (<70%):**
 - Admin analytics (view tracking)
 - IMDb scraper (external, mocked)
 - Email worker (background task, hard to test timing)
+- WebSocket event loop (no end-to-end tests)
 
 **To improve:**
 - Add integration tests for multi-step flows (register → verify → contribute → approve)
 - Test email worker retry logic with mocked SMTP failures
 - Test timezone edge cases (DST transitions)
+- Add WebSocket end-to-end tests (`TestClient.websocket_connect`)
+- Test presence/typing/read-receipt server-side logic
 
 ## CI Integration
 
@@ -346,8 +387,10 @@ uv run pytest tests/ -q || exit 1
 2. **Real DB:** SQLite temp file, no in-memory mocks
 3. **No internal mocks:** Only external services (IMDb) stubbed
 4. **Regression-proof:** Every bug fix gets a test
-5. **Fast:** 171 tests in ~40s (acceptable for pre-commit)
+5. **Fast:** 193 tests in ~51s (acceptable for pre-commit)
 6. **Readable:** Test names describe behavior (`test_member_upload_creates_draft_title_and_pending_links`)
+7. **Idempotency matters:** Social services use idempotency keys; tests guard them (`test_duplicate_send_is_idempotent`)
+8. **Datetime convention enforced:** Naive UTC in DB; tests would 500 on an aware value
 
 ## Anti-Patterns (Avoid)
 
