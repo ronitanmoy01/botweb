@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -16,6 +17,17 @@ from app.models.user import User
 from app.services import friends, messaging, reports, social_permissions
 
 router = APIRouter(include_in_schema=False)
+
+
+def _safe_referer(request: Request) -> str:
+    """Validate Referer header to prevent open redirects. Only same-site relative paths allowed."""
+    referer = request.headers.get("referer", "/members/")
+    if not referer or "\\" in referer or any(ord(ch) < 32 for ch in referer):
+        return "/members/"
+    parsed = urlparse(referer)
+    if parsed.scheme or parsed.netloc or not referer.startswith("/"):
+        return "/members/"
+    return referer
 
 
 @router.get("/messages/", response_class=HTMLResponse)
@@ -96,6 +108,9 @@ async def history_partial(
         other_id = uuid.UUID(recipient_id)
     except (ValueError, TypeError):
         return HTMLResponse("", status_code=404)
+    # Block check: prevent blocked users from paging through message history
+    if await social_permissions.is_blocked(session, user.id, other_id):
+        return HTMLResponse("", status_code=403)
     conversation, _created = await messaging.get_or_create_conversation(session, user.id, other_id)
     if conversation is None:
         return HTMLResponse("", status_code=404)
@@ -236,4 +251,4 @@ async def report_user(
         return RedirectResponse("/members/", status_code=303)
     ok, msg = await reports.create_user_report(session, user, target_id, reason)
     request.session["flash_message"] = msg if not ok else "Report submitted. Moderators will review it."
-    return RedirectResponse(request.headers.get("referer", "/members/"), status_code=303)
+    return RedirectResponse(_safe_referer(request), status_code=303)

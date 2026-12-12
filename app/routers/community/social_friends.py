@@ -1,6 +1,7 @@
 """Friends, friend requests, and blocking management."""
 
 import uuid
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -17,6 +18,17 @@ from app.models.messaging import NotificationType
 import json
 
 router = APIRouter(include_in_schema=False)
+
+
+def _safe_referer(request: Request) -> str:
+    """Validate Referer header to prevent open redirects. Only same-site relative paths allowed."""
+    referer = request.headers.get("referer", "/members/")
+    if not referer or "\\" in referer or any(ord(ch) < 32 for ch in referer):
+        return "/members/"
+    parsed = urlparse(referer)
+    if parsed.scheme or parsed.netloc or not referer.startswith("/"):
+        return "/members/"
+    return referer
 
 
 @router.get("/friends/", response_class=HTMLResponse)
@@ -111,7 +123,7 @@ async def send_friend_request(
     recipient = await session.get(User, uuid.UUID(recipient_id))
     if recipient is None:
         request.session["flash_message"] = "Member not found."
-        return RedirectResponse(request.headers.get("referer", "/members/"), status_code=303)
+        return RedirectResponse(_safe_referer(request), status_code=303)
 
     ok, msg = await friends.send_request(session, user, recipient)
     if ok and msg == "friendship_created":
@@ -125,7 +137,7 @@ async def send_friend_request(
         request.session["flash_message"] = "Friend request sent."
     else:
         request.session["flash_message"] = msg
-    return RedirectResponse(request.headers.get("referer", "/members/"), status_code=303)
+    return RedirectResponse(_safe_referer(request), status_code=303)
 
 
 @router.post("/friends/accept/", response_model=None)
@@ -240,7 +252,7 @@ async def block_user_action(
 
     ok, msg = await friends.block_user(session, user, uuid.UUID(blocked_id))
     request.session["flash_message"] = msg
-    return RedirectResponse(request.headers.get("referer", "/members/"), status_code=303)
+    return RedirectResponse(_safe_referer(request), status_code=303)
 
 
 @router.post("/friends/unblock/", response_model=None)

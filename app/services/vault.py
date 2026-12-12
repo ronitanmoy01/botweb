@@ -8,6 +8,7 @@ points exactly once, keyed to the link row.
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from urllib.parse import urlparse
 
 from app.models.community import PointsReason
 from app.models.user import Role, User
@@ -28,13 +29,22 @@ def publishes_instantly(user: User) -> bool:
 
 
 def normalise_url(url: str) -> str:
-    """Trim a pasted link and force http(s), since a vault link must open in a tab."""
+    """Trim a pasted link and force http(s), since a vault link must open in a tab.
+
+    Only http:// and https:// schemes are allowed. javascript:, data:, and other
+    dangerous schemes are rejected to prevent stored XSS.
+    """
     url = (url or "").strip()
     if not url:
         return ""
-    if "://" not in url:
-        url = "https://" + url
-    return url
+
+    # urlparse detects any scheme, including schemeless-dangerous forms like
+    # "javascript:alert(1)" (scheme="javascript", no "://"). A bare domain like
+    # "example.com/x" yields scheme="" and is safe to prepend with https://.
+    parsed = urlparse(url)
+    if parsed.scheme:
+        return url if parsed.scheme.lower() in ("http", "https") else ""
+    return "https://" + url
 
 
 def parse_links(labels: list[str], urls: list[str]) -> list[tuple[str, str]]:
