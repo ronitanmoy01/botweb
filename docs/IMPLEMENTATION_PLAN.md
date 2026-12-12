@@ -1,7 +1,7 @@
 # MovieHub — Implementation Plan
 
 **Last updated:** December 2026  
-**Status:** Phases 1–11 complete (191 tests passing, 28 social)
+**Status:** Phases 1–11 complete (196 tests passing, 22 social)
 
 ## Overview
 
@@ -167,7 +167,7 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 
 ## Phase 11 — Social System (Friends, Messaging, Real-Time Chat)
 
-**Status:** ✓ Complete (28 tests)
+**Status:** ✓ Complete (22 tests)
 
 - `app/models/friends.py`: FriendRequest, Friendship, UserBlock
 - `app/models/messaging.py`: Conversation, ConversationMember, Message, MessageDeletion, Notification, UserReport
@@ -217,10 +217,10 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 
 ## Current State
 
-**Test suite:** 191 tests passing (28 social), ~51s  
-**Lines of code:** ~12,000 (app + tests)  
-**Migrations:** 19 (head `f81e9a2b6c4d5`)  
-**Templates:** 64 (public, auth, member, community, messaging, admin, emails)
+**Test suite:** 196 tests passing (22 social), ~51s  
+**Lines of code:** ~14,800 (app + tests)  
+**Migrations:** 20 (head `f81e9a2b6c4d5`)  
+**Templates:** 77 (public, auth, member, community, messaging, admin, emails, macros, components)
 
 **Deployed:** No (local dev only)  
 **Production-ready:** Yes (except content rights confirmation, hosting decision)

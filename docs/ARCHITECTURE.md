@@ -10,7 +10,7 @@
 - pwdlib (Argon2id) and itsdangerous for auth
 - aiosmtplib for async SMTP, background email worker
 - curl-cffi for IMDb scraping (sync, wrapped in `asyncio.to_thread`)
-- pytest with FastAPI `TestClient` (httpx transport), 191 tests (28 social)
+- pytest with FastAPI `TestClient` (httpx transport), 196 tests (22 social)
 - Dependency management: uv
 
 No Node, React, Django, or separate frontend build.
@@ -121,8 +121,8 @@ templates/
 static/
   css/app.css                 Minimal overrides (Tailwind CDN does the rest)
   js/                         chat.js (WebSocket client), presence.js
-migrations/                   Alembic (async env, metadata = Base.metadata), 19 revisions
-tests/                        conftest.py (temp DB, test client), test_*.py (191 tests: 23 files, 28 social)
+migrations/                   Alembic (async env, metadata = Base.metadata), 20 revisions
+tests/                        conftest.py (temp DB, test client), test_*.py (196 tests: 24 files, 22 social)
 docs/                         This file, PRD.md, DATABASE_SCHEMA.md, DESIGN_SYSTEM.md, IMPLEMENTATION_PLAN.md, TESTING.md
 ```
 
@@ -408,7 +408,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 - **DB isolation:** Each test gets a temp SQLite file, schema created via `Base.metadata.create_all()`, cleaned up after
 - **Test client:** FastAPI `TestClient` (httpx transport), `with TestClient(app) as client:`
 - **Factories:** Seed helpers in conftest (`_seed_user()`, `_seed_movie()`, etc.)
-- **Coverage:** 191 tests (28 social), ~85% line coverage (run `pytest --cov=app`)
+- **Coverage:** 196 tests (22 social), ~85% line coverage (run `pytest --cov=app`)
 - **Test categories:**
   - `test_foundation.py`: healthz, homepage, 404
   - `test_auth.py`: login, register, logout, CSRF, password reset, email verification, settings save

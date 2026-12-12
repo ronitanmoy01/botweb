@@ -2,7 +2,7 @@
 
 A movie and TV series discovery platform with community-contributed watch links, moderation, and a points-based reputation system.
 
-FastAPI · SQLAlchemy 2 (async) · Jinja2 · HTMX · Tailwind · PostgreSQL | **193 tests passing**
+FastAPI · SQLAlchemy 2 (async) · Jinja2 · HTMX · Tailwind · PostgreSQL | **196 tests passing**
 
 ---
 
@@ -75,9 +75,9 @@ Never `Base.metadata.create_all()` against a real database.
 **Tests**
 
 ```bash
-uv run pytest -q            # 193 tests, ~51s
+uv run pytest -q            # 196 tests, ~51s
 uv run pytest tests/test_vault.py -q
-uv run pytest tests/test_social_*.py -q   # 28 social tests
+uv run pytest tests/test_social_*.py -q   # 22 social tests
 ```
 
 Integration-first: real routes, real (temporary SQLite) database, external services stubbed. Every bug fix lands with a test that would have caught it.
@@ -107,10 +107,10 @@ app/
   routers/       public · auth · member · community · admin
   dependencies/  current user, role gates, CSRF
   scripts/       create_admin, import_imdb, add_points
-templates/       45 Jinja2 templates (public, auth, member, community, admin, emails)
+templates/       77 Jinja2 templates (public, auth, member, community, messaging, admin, emails, macros, components)
 static/          CSS overrides; Tailwind via CDN
-migrations/      19 Alembic revisions — head f81e9a2b6c4d5
-tests/           193 tests, 23 files
+migrations/      20 Alembic revisions — head f81e9a2b6c4d5
+tests/           196 tests, 24 files
 docs/            PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
                  IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ```

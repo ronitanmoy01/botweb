@@ -2,7 +2,7 @@
 
 A community-driven movie and TV series discovery platform with content moderation, secure vault links, and a points-based reputation system. Built with FastAPI, Jinja2 SSR, and SQLAlchemy async.
 
-**Status:** Production-ready | **Tests:** 193/193 passing | **Migration head:** `f81e9a2b6c4d5`
+**Status:** Production-ready | **Tests:** 196/196 passing | **Migration head:** `f81e9a2b6c4d5`
 
 ---
 
@@ -39,7 +39,7 @@ Visit `http://localhost:8000` and log in with your super admin credentials.
 | **Frontend** | Jinja2 SSR, HTMX, Tailwind CSS CDN | No build step, no Node |
 | **Auth** | Argon2id, session-based | 14-day expiry, CSRF on every POST, login lockout after 5 failures |
 | **Email** | aiosmtplib + background worker | Retry with exponential backoff, DB-backed outbox |
-| **Testing** | pytest, integration-first | 193 tests (~51s), ~85% coverage, temp SQLite per test |
+| **Testing** | pytest, integration-first | 196 tests (~51s), ~85% coverage, temp SQLite per test |
 
 **Key architectural choices:**
 - **Async everywhere:** No sync DB calls, no thread pools
@@ -65,10 +65,10 @@ botweb/
 │   │   └── admin/         Dashboard, settings, movies, series, taxonomies, users, vault, moderation, audit, analytics, social
 │   ├── dependencies/      FastAPI dependencies (get_current_user, require_roles, CSRF helpers)
 │   └── scripts/           CLI tools (create_admin, import_imdb, add_points)
-├── templates/             Jinja2 HTML (64 templates: public, auth, member, community, admin, emails, components)
+├── templates/             Jinja2 HTML (77 templates: public, auth, member, community, messaging, admin, emails, components, macros)
 ├── static/                Minimal CSS overrides (Tailwind does the rest)
-├── migrations/            Alembic async migrations (head f81e9a2b6c4d5)
-├── tests/                 pytest (193 tests across 23 files)
+├── migrations/            Alembic async migrations (head f81e9a2b6c4d5, 20 revisions)
+├── tests/                 pytest (196 tests across 24 files)
 ├── docs/                  PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM, IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ├── .env.example           All MOVIEHUB_* env vars documented
 ├── CLAUDE.md              This file
@@ -209,7 +209,7 @@ All settings in `/admin-panel/settings/` are stored in the `site_settings` table
 - **Seed helpers:** `_seed_user()`, `_seed_movie()`, etc. in `tests/conftest.py`
 - **No internal mocks:** Only external services (IMDb scraper) are stubbed
 - **Regression tests:** Every bug fix gets a test that would have caught it
-- **Run before commit:** `uv run pytest -q` (193 tests in ~51s)
+- **Run before commit:** `uv run pytest -q` (196 tests in ~51s)
 - **Coverage target:** 85%+ (current: ~85%)
 
 ### Points System Rules

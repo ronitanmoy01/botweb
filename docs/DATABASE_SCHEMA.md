@@ -1,7 +1,7 @@
 # MovieHub — Database Schema
 
 **Last updated:** December 2026  
-**Migration head:** `f81e9a2b6c4d5` | **Tests:** 191 passing (28 social)
+**Migration head:** `f81e9a2b6c4d5` | **Tests:** 196 passing (22 social)
 
 All tables use:
 - `CHAR(32)` for IDs (lowercase hex UUIDs without hyphens)

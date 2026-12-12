@@ -1,7 +1,7 @@
 # MovieHub — Testing
 
 **Last updated:** December 2026  
-**Test count:** 193 passing (30 social)  
+**Test count:** 196 passing (22 social)  
 **Coverage:** ~85% line coverage
 
 ## Test Strategy
@@ -10,7 +10,7 @@ MovieHub uses **integration-first testing**: hit real HTTP routes with FastAPI's
 
 **Why:**
 - Catches integration bugs (template rendering, session middleware, DB transactions)
-- Fast enough (171 tests in ~40s)
+- Fast enough (196 tests in ~51s)
 - No test doubles needed for repos/services (the stack is thin)
 - SQLite in a temp file, zero setup
 
@@ -175,12 +175,12 @@ def _seed_user(email: str, role: Role) -> User:
 
 **Full suite:**
 ```bash
-uv run pytest -q  # 193 tests, ~51s
+uv run pytest -q  # 196 tests, ~51s
 ```
 
 **Social tests only:**
 ```bash
-uv run pytest tests/test_social_*.py tests/_probe_social_routes.py -q  # 30 tests
+uv run pytest tests/test_social_*.py tests/_probe_social_routes.py -q  # 22 tests
 ```
 
 **Single file:**
@@ -387,7 +387,7 @@ uv run pytest tests/ -q || exit 1
 2. **Real DB:** SQLite temp file, no in-memory mocks
 3. **No internal mocks:** Only external services (IMDb) stubbed
 4. **Regression-proof:** Every bug fix gets a test
-5. **Fast:** 193 tests in ~51s (acceptable for pre-commit)
+5. **Fast:** 196 tests in ~51s (acceptable for pre-commit)
 6. **Readable:** Test names describe behavior (`test_member_upload_creates_draft_title_and_pending_links`)
 7. **Idempotency matters:** Social services use idempotency keys; tests guard them (`test_duplicate_send_is_idempotent`)
 8. **Datetime convention enforced:** Naive UTC in DB; tests would 500 on an aware value

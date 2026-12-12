@@ -1,8 +1,8 @@
 # MovieHub — Deployment Guide
 
 **Last updated:** December 2026  
-**Migration head:** `036cc075c39f`  
-**Tests:** 171 passing
+**Migration head:** `f81e9a2b6c4d5`  
+**Tests:** 196 passing
 
 ## Before anything else
 
@@ -75,7 +75,7 @@ uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
 # Create PostgreSQL database
 createdb moviehub
 
-# Run migrations (16 total, head 036cc075c39f)
+# Run migrations (20 total, head f81e9a2b6c4d5)
 uv run alembic upgrade head
 
 # Create the first super admin (interactive)

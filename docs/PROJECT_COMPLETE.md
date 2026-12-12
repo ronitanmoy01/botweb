@@ -2,8 +2,8 @@
 
 **Status:** All planned phases implemented  
 **Last updated:** December 2026  
-**Tests:** 171 passing (0 failures)  
-**Migration head:** `036cc075c39f` (16 migrations)
+**Tests:** 196 passing (0 failures)  
+**Migration head:** `f81e9a2b6c4d5` (20 migrations)
 
 ## What Was Built
 
@@ -42,11 +42,26 @@ A movie and TV series discovery platform with community contributions, a moderat
 - Leaderboard sorted by lifetime points, all roles visible, role badges shown
 - Editable display name (free or point-charged, per settings)
 
+### Social System (Phase 11)
+- Friends system: send/accept/reject/cancel friend requests, remove friends, reciprocal handling
+- Block system: block/unblock users, block overrides all permissions
+- Member directory: paginated, searchable, with online status, friend state, block state
+- Privacy modes: everyone / friends_only / nobody, applied immediately
+- One-to-one private messaging: conversation history, pagination, search
+- Real-time WebSocket chat: live message delivery, typing indicators, read receipts, presence updates
+- Notifications: friend requests, friend accepts, new messages — bell icon with unread count
+- Message reports: users report, admins review/dismiss, audited
+- In-process ConnectionManager: multi-tab support, reconnect with backoff, Origin check, session auth
+- 22 tests covering friends, blocking, messaging, privacy, notifications, reports, unauthorized access
+
+**Deployment constraint:** Connection manager is in-process → single app worker required for real-time. Multi-worker needs Redis Pub/Sub (not implemented).
+
 ### Members
 - Favorites and watchlist for movies and series
 - Reviews and comments with admin moderation
 - Public member profiles and contribution attribution
 - Profile page with role badge, email-verification badge, resend-verification action, points balance
+- Editable avatar URL (external images, validated on save)
 
 ### Admin Panel
 - Dashboard with content, user, and pending-work stat cards
@@ -58,6 +73,7 @@ A movie and TV series discovery platform with community contributions, a moderat
 - Mail log (sent / failed / pending, with last error)
 - Audit log of every admin action
 - View analytics per title
+- Social moderation: reported messages queue, review/dismiss with audit trail
 
 ### Email
 - Background async worker draining a DB-backed outbox
@@ -87,13 +103,13 @@ Values persist in the `site_settings` table, hydrate the live config at startup,
 
 | Metric | Value |
 |---|---|
-| Python modules in `app/` | 63 |
-| HTML templates | 62 |
-| Database tables | 33 |
-| Migrations | 16 (head `036cc075c39f`) |
-| Tests | 171 (all passing, ~40s) |
+| Python modules in `app/` | 84 |
+| HTML templates | 77 |
+| Database tables | 36 (+ 4 association tables) |
+| Migrations | 20 (head `f81e9a2b6c4d5`) |
+| Tests | 196 (all passing, ~51s) |
 | Approx. coverage | 85% |
-| Lines of code (app + tests) | ~10,500 |
+| Lines of code (app + tests) | ~14,800 |
 
 ## File Structure
 
@@ -101,34 +117,41 @@ Values persist in the `site_settings` table, hydrate the live config at startup,
 botweb/
 ├── app/
 │   ├── core/          config, database, templating, security
-│   ├── models/        users, catalog, community, vault, email, tokens, analytics, audit, settings
-│   ├── services/      points, invitations, vault, email, email_worker, site_settings, media, tokens, admin_log, analytics
+│   ├── models/        users, catalog, community, vault, email, tokens, analytics, audit, settings, friends, messaging
+│   ├── services/      points, invitations, vault, email, email_worker, site_settings, media, tokens, admin_log, analytics, social_permissions, friends, messaging, notifications, presence, chat_events, reports, avatar_service
 │   ├── dependencies/  auth (current user, roles, CSRF)
 │   ├── routers/
 │   │   ├── admin/     dashboard, settings, movies, series, taxonomies, users,
 │   │   │              applications, contributions, vault, moderation, mail_log,
-│   │   │              audit, analytics
+│   │   │              audit, analytics, social_moderation
 │   │   ├── auth/      accounts, profile, password_reset, email_verification
 │   │   ├── member/    community (contribute, invites, favorites, watchlist),
-│   │   │              features, social
-│   │   ├── community/ leaderboard, public_profile
+│   │   │              features, social, points
+│   │   ├── community/ leaderboard, public_profile, members, social_friends, messages,
+│   │   │              notifications, social_settings, chat (WebSocket)
 │   │   └── public/    home, catalog, person
 │   └── scripts/       create_admin, import_imdb, add_points
 ├── templates/
 │   ├── admin/         base + partials/sidebar, dashboard, settings, movies, series,
 │   │                  taxonomies, users, applications, contributions, vault,
-│   │                  moderation, mail_log, audit, analytics
+│   │                  moderation, mail_log, audit, analytics, social_reports
 │   ├── auth/          login, register, profile, edit_profile, password flows
-│   ├── member/        contribute, invites, favorites, watchlist
-│   ├── community/     leaderboard, member_profile
+│   ├── member/        contribute, invites, favorites, watchlist, points
+│   ├── community/     leaderboard, member_profile, members, friends, friend_requests,
+│   │                  blocked_users, notifications, social_settings, settings_hub
+│   ├── messaging/     inbox, conversation, search, partials/message_list
 │   ├── public/        home, lists, detail pages, search, person, help
 │   ├── emails/        verification, invitation, password_reset, test_email
-│   └── components/    header, footer
-├── migrations/        16 Alembic revisions
-├── tests/             171 tests across 18 files
+│   ├── components/    header, footer, social, vault
+│   └── macros/        avatar
+├── migrations/        20 Alembic revisions
+├── tests/             196 tests across 24 files
 ├── docs/              PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
 │                      IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, this file
-├── static/css/
+├── static/
+│   ├── css/           app.css
+│   ├── js/            chat.js
+│   └── images/        imdb-link.png
 ├── CLAUDE.md
 └── README.md
 ```
@@ -150,8 +173,8 @@ See `docs/DEPLOYMENT.md` for PostgreSQL setup, environment variables, Docker, ng
 ## What Works
 
 1. **Admins** manage content, taxonomies, users, every moderation queue, and all site settings from one panel.
-2. **Members** contribute vault links, invite others, earn and spend points, keep favorites and watchlists, and review titles.
-3. **Visitors** browse, filter, search, and view detail pages with vault links revealed on click.
+2. **Members** contribute vault links, invite others, earn and spend points, keep favorites and watchlists, review titles, send friend requests, message each other in real time, and control their privacy.
+3. **Visitors** browse, filter, search, view detail pages with vault links revealed on click, and see public member profiles.
 4. **The system** enforces verification, defers referrals until verification, and audits every admin action.
 5. **Settings changes** take effect immediately and persist across restarts.
 
@@ -169,13 +192,14 @@ See `docs/DEPLOYMENT.md` for PostgreSQL setup, environment variables, Docker, ng
 | 8 | Member features, points, invitations, leaderboard | Done |
 | 9 | Secure vault and unified contribution flow | Done |
 | 10 | Email system, verification, unified settings | Done |
-| 11 | SEO, timezone, security headers, polish | Done |
+| 11 | Social system (friends, messaging, real-time chat, notifications) | Done |
+| 12 | SEO, timezone, security headers, polish | Done |
 
 ## Deliberately Not Built
 
 These were considered and left out; none are needed for the site to function:
 
-- Real-time notifications (WebSocket/SSE)
+- Real-time notifications beyond chat (push notifications to mobile devices, browser push API)
 - Advanced faceted search or a full-text index
 - Video hosting or transcoding (links only)
 - Public REST/GraphQL API
@@ -188,7 +212,7 @@ These were considered and left out; none are needed for the site to function:
 
 | Gap | Impact | Path forward |
 |---|---|---|
-| Email worker runs per process | Duplicate sends with multiple app workers | Single worker process, or add `SKIP LOCKED` claiming |
+| Email worker + real-time chat in-process | Duplicate sends and split WebSocket connections with multi-worker | Single worker process, or add Redis Pub/Sub + `SKIP LOCKED` |
 | Tailwind/HTMX from CDN | Runtime third-party dependency; CSP needs `unsafe-inline` | Compile Tailwind standalone, vendor HTMX with SRI |
 | SMTP password plaintext in DB | Database readers can see it | Keep it in `.env` instead |
 | IMDb scraper depends on curl-cffi | Cloudflare changes can break imports | Falls back to manual entry; add TMDB API |
@@ -207,4 +231,4 @@ These were considered and left out; none are needed for the site to function:
 
 All planned phases are implemented and tested. The application is deployable — the only blockers are owner decisions (content rights, hosting), not missing functionality.
 
-171 tests pass. Migrations are at head. Settings work end to end.
+196 tests pass. Migrations are at head. Settings work end to end.
