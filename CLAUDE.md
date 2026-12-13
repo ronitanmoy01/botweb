@@ -395,3 +395,17 @@ See `docs/DEPLOYMENT.md` for detailed steps. Quick checklist:
 **Last updated:** December 2026  
 **Version:** 0.1.0 (pre-production)  
 **License:** MIT (or choose your own — update LICENSE file)
+
+<!-- graphify-rules-start (managed by `graphify init`) -->
+## Use Graphify before grep
+
+This repository is indexed by Graphify: a code graph over its call, dependency, and test structure. Before reaching for grep or reading files, use the Graphify graph outputs in `graphify-out/` (or the Graphify MCP tools your client lists) for what the graph knows and a text search does not:
+
+- find where a symbol, function, or class is defined (instead of grepping for it)
+- understand how something works, or where a behavior is handled
+- find who calls a function, or what it calls
+- see what a change affects (its blast radius) and which tests cover it
+- map a file's dependencies and dependents
+
+Fall back to grep or file reads only for what the graph does not model: literal string or comment matches, non-indexed files, or reading a file you have already located. If the graph seems stale, re-run `/graphify --update` to refresh it from `graphify-out/manifest.json`.
+<!-- graphify-rules-end -->

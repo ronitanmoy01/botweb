@@ -6,3 +6,4 @@ __pycache__/
 *.db
 uploads/
 .python-version.local
+graphify-out/
