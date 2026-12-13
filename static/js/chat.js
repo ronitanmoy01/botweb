@@ -106,6 +106,43 @@
     }
   }
 
+  // Scroll the message list to the newest message. Used on page load so a
+  // conversation opens at the bottom, not at the first (oldest) message.
+  function scrollToLatest() {
+    const container = document.getElementById('messages-container');
+    if (!container) return;
+    container.scrollTop = container.scrollHeight;
+  }
+
+  // Keep the list pinned to the newest message while the reader stays at the
+  // bottom, and release that when they scroll up to read history. Tailwind's
+  // runtime CDN can apply the container's height limit after this script runs,
+  // so the position is re-pinned whenever the list's size changes.
+  let stickToBottom = true;
+
+  function setupScrollBehaviour() {
+    const container = document.getElementById('messages-container');
+    if (!container) return;
+
+    container.addEventListener('scroll', () => {
+      const distance = container.scrollHeight - container.scrollTop - container.clientHeight;
+      stickToBottom = distance < 40;
+    });
+
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        if (stickToBottom) container.scrollTop = container.scrollHeight;
+      }).observe(container);
+    }
+
+    // Stylesheets (Tailwind's CDN runtime) can land after this runs; re-pin once
+    // the page has fully loaded and once more on the next paint.
+    window.addEventListener('load', scrollToLatest);
+    requestAnimationFrame(scrollToLatest);
+
+    scrollToLatest();
+  }
+
   // Render one message into the visible conversation. Returns true when it was
   // the viewer's own message. No-op when the conversation isn't on screen.
   function renderMessage(data) {
@@ -126,7 +163,7 @@
         </div>
       </div>`;
     container.appendChild(msgDiv);
-    container.scrollTop = container.scrollHeight;
+    if (stickToBottom) container.scrollTop = container.scrollHeight;
     return isMine;
   }
 
@@ -284,6 +321,10 @@
   // Auto-connect if on any messaging page (inbox or conversation)
   if (window.location.pathname.startsWith('/messages/')) {
     setTimeout(() => {
+      // Open the conversation at the newest message, like every real chat app.
+      // Independent of the socket: the proxy may block the upgrade entirely.
+      setupScrollBehaviour();
+
       connect();
       // Only set up the composer if we're on a conversation page, not the inbox
       if (window.location.pathname !== '/messages/') {
