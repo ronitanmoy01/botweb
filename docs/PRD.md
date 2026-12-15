@@ -1,6 +1,6 @@
 # MovieHub — Product Requirements
 
-**Status:** Implemented — all planned phases complete, 196 tests passing  
+**Status:** Implemented — all planned phases complete, 224 tests passing  
 **Last updated:** December 2026
 
 ## Overview
@@ -141,7 +141,7 @@ Existing streaming platforms lack:
 
 ## Out of Scope (Phase 1)
 
-- Real-time notifications (WebSocket, SSE)
+- Real-time notifications beyond SSE (e.g. push notifications)
 - Advanced search (full-text, faceted filters beyond taxonomy)
 - Streaming video hosting (links only, no uploads)
 - Public API (admin panel only, no REST/GraphQL for external clients)

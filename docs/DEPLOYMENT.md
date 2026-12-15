@@ -1,8 +1,8 @@
 # MovieHub — Deployment Guide
 
 **Last updated:** December 2026  
-**Migration head:** `f81e9a2b6c4d5`  
-**Tests:** 196 passing
+**Migration head:** `e2d4c8f7a1b3e5d9`  
+**Tests:** 224 passing
 
 ## Before anything else
 
@@ -116,6 +116,20 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # SSE stream: never buffer, never cache, keep the connection open.
+    location = /api/events/stream {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_cache off;
+        gzip off;
+        proxy_read_timeout 3600s;
     }
 
     location /static/ {

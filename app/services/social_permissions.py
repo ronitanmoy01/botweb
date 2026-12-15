@@ -1,8 +1,8 @@
-"""Social permission checks shared by HTTP routes and the WebSocket endpoint.
+"""Social permission checks shared by HTTP routes and the SSE stream.
 
 These are the single source of truth for who may view, message, friend and
 discover whom. Blocks always take precedence, then account activation, then the
-recipient's current ``message_privacy`` setting. HTTP and WebSocket paths must
+recipient's current ``message_privacy`` setting. HTTP and SSE paths must
 both call these — never rely on a hidden button as access control.
 """
 

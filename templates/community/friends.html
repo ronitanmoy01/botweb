@@ -22,6 +22,8 @@
         <img src="{{ avatar_url(item.user) }}" alt="{{ item.user.display_name or item.user.email.split('@')[0] }}" class="h-12 w-12 rounded-full object-cover" referrerpolicy="no-referrer" onerror="this.src='{{ fallback_avatar_url(item.user) }}'">
         <div>
           <a href="/member/{{ item.user.display_name }}/" class="font-semibold text-white hover:text-accent">{{ item.user.display_name or item.user.email.split('@')[0] }}</a>
+          <span class="ml-1 inline-block h-2.5 w-2.5 rounded-full align-middle" data-presence-dot title="{{ 'Online' if item.online else 'Offline' }}" style="background:{{ '#22c55e' if item.online else '#6b7280' }}"></span>
+          <span class="ml-1 text-xs {{ 'text-green-400' if item.online else 'text-gray-500' }}">{{ 'Active now' if item.online else 'Offline' }}</span>
           <div class="text-xs text-gray-400">Friends since {{ item.friendship.created_at|local_dt|default('Unknown') }}</div>
         </div>
       </div>

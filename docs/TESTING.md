@@ -1,7 +1,7 @@
 # MovieHub — Testing
 
 **Last updated:** December 2026  
-**Test count:** 196 passing (22 social)  
+**Test count:** 224 passing  
 **Coverage:** ~85% line coverage
 
 ## Test Strategy
@@ -10,7 +10,7 @@ MovieHub uses **integration-first testing**: hit real HTTP routes with FastAPI's
 
 **Why:**
 - Catches integration bugs (template rendering, session middleware, DB transactions)
-- Fast enough (196 tests in ~51s)
+- Fast enough (224 tests in ~47s)
 - No test doubles needed for repos/services (the stack is thin)
 - SQLite in a temp file, zero setup
 
@@ -38,7 +38,8 @@ tests/
   test_social_friends.py         # Send/accept/reject/cancel/remove, reciprocal, block
   test_social_messaging.py       # Conversation create, send, search, delete-for-me, privacy, idempotency
   test_social_reports.py         # User report create, self-report refusal, admin review
-  test_social_pages.py           # Member profile controls, social pages render, WebSocket auth checks
+  test_social_pages.py           # Member profile controls, social pages render, SSE stream auth/headers
+  test_sse_events.py             # SSE stream: auth, replay, dedupe, typing/presence, receipts, reactions, edit/delete, CSRF, multi-tab
   _probe_social_routes.py        # Social GET routes redirect anonymous to login, /members/ public
 ```
 
@@ -49,7 +50,7 @@ tests/
 1. Points `MOVIEHUB_DATABASE_URL` at a temp SQLite file (`tempfile.NamedTemporaryFile`)
 2. Sets `MOVIEHUB_ENVIRONMENT=test` (disables production secret check)
 3. Creates all tables via `Base.metadata.create_all()` (bypasses Alembic for speed)
-4. `_isolate_state()` deletes every row before each test — **new models must be added to that delete list** (social models already there: `UserReport`, `MessageReport`, `Notification`, `MessageDeletion`, `Message`, `ConversationMember`, `Conversation`, `UserPresence`, `UserBlock`, `Friendship`, `FriendRequest`)
+4. `_isolate_state()` deletes every row before each test — **new models must be added to that delete list** (social models already there: `UserReport`, `MessageReport`, `Notification`, `MessageDeletion`, `Message`, `ConversationMember`, `Conversation`, `UserPresence`, `UserBlock`, `Friendship`, `FriendRequest`; SSE adds `MessageEvent` and `MessageReaction`)
 5. Provides `client` fixture: `with TestClient(app) as client: yield client`
 6. Provides seed helpers: `_seed_user()`, `_seed_movie()`, `_seed_series()`, `_seed_friendship()`, etc.
 7. Cleans up temp DB after all tests
@@ -153,16 +154,15 @@ def _seed_user(email: str, role: Role) -> User:
 - **Friends** (test_social_friends.py): send/accept/reject/cancel/remove, reciprocal accept (B already requested A → A's send creates friendship), self-request refusal, block side effects (removes friendship, cancels pending requests)
 - **Messaging** (test_social_messaging.py): conversation creation and reuse (canonical pair), send persistence, blocked users, search, delete-for-me, `friends_only` privacy, `client_msg_id` idempotency
 - **Reports** (test_social_reports.py): user report creation, self-report refusal, admin review (status + `reviewed_by`)
-- **Pages** (test_social_pages.py): authenticated member profile shows friend/message controls, own profile hides them, authenticated social pages render (inbox, friends, notifications, privacy, admin queue), WebSocket auth checks (anon/foreign-origin refusal), Message button respects privacy
+- **Pages** (test_social_pages.py): authenticated member profile shows friend/message controls, own profile hides them, authenticated social pages render (inbox, friends, notifications, privacy, admin queue), SSE stream rejects anonymous callers (401 JSON), SSE stream sets `text/event-stream` + `X-Accel-Buffering: no` + `Cache-Control: no-cache`, Message button respects privacy
+- **SSE events** (test_sse_events.py, 23 tests): stream returns 401 for anonymous and after logout; no-buffering headers; delivery reaches recipient and ack goes to sender; events for different conversations stay separate; `Last-Event-ID` replay returns missed events in order with ascending ids; typing frames carry no `id:` and never enter the replay log; typing route rejects a blocked pair; a live connection counts as online; presence expires without connection/heartbeat; read receipt reaches sender; delivery receipt set when recipient connected and absent when offline; duplicate `dedupe_key` publishes once; retried send with same `client_msg_id` is one message; replay is scoped to the recipient; send denied by `nobody` privacy; bad CSRF → 403; unauthenticated send → 401/403; every open tab receives the event; heartbeat is `: ping\n\n`; `format_sse` with/without id; edit, delete-for-me/for-everyone, and reaction flows
 - **Route probe** (_probe_social_routes.py): every social GET redirects anonymous to login, `/members/` is public
 
 **Coverage gaps** (untested):
-- Real WebSocket send/receive (no test opens `/ws/chat/`; persist-before-broadcast, delivered/ack sequencing, reconnect backoff all unverified end-to-end)
-- Presence and typing (server-side tracked, no assertions)
-- Read receipts (cursor advancement, sender notification untested)
-- Browser UI (no rendered-HTML assertions for action buttons, member directory cards, inbox items)
-- Multi-tab / multi-worker (out of scope by design)
-- Migration execution (`f80dcd6777d3` applied manually; `f81e9a2b6c4d5` unverified against Postgres — tests use `create_all`)
+- Real browser UI (EventSource reconnect, browser notification permission, scroll-stick — no browser-driven tests)
+- SSE streaming over a real long-lived HTTP connection (the stream generator is exercised directly against the dispatcher; header/auth checks use `TestClient.stream`)
+- Multi-process delivery (single-process by design; `EventDispatcher` is the Redis seam)
+- Migration execution (`f80dcd6777d3` applied manually; `f81e9a2b6c4d5` and the generated-but-unapplied `e2d4c8f7a1b3e5d9` are not verified against Postgres — tests use `create_all`)
 
 **Regression guards in place**:
 - Naive-UTC datetime convention: every friend-request acceptance test would 500 on an aware `decided_at`
@@ -170,17 +170,19 @@ def _seed_user(email: str, role: Role) -> User:
 - `test_cannot_report_self` guards self-report refusal
 - `test_blocked_users_cannot_open_conversation` guards block redirect
 - `test_member_profile_message_button_respects_privacy` guards `can_message` permission checks
+- `test_no_delivery_receipt_when_recipient_offline` / `test_delivery_receipt_set_when_recipient_connected` guard the SSE delivery-receipt path
+- `test_typing_never_lands_in_replay_log` / `test_typing_frame_has_no_event_id` guard ephemeral-event non-persistence
 
 ## Running Tests
 
 **Full suite:**
 ```bash
-uv run pytest -q  # 196 tests, ~51s
+uv run pytest -q  # 224 tests, ~47s
 ```
 
-**Social tests only:**
+**Social + SSE tests only:**
 ```bash
-uv run pytest tests/test_social_*.py tests/_probe_social_routes.py -q  # 22 tests
+uv run pytest tests/test_social_*.py tests/test_sse_events.py tests/_probe_social_routes.py -q
 ```
 
 **Single file:**
@@ -341,14 +343,14 @@ uv run pytest tests/test_auth.py::test_login_success -vv --tb=long
 - Admin analytics (view tracking)
 - IMDb scraper (external, mocked)
 - Email worker (background task, hard to test timing)
-- WebSocket event loop (no end-to-end tests)
+- SSE stream (stream generator tested directly; no end-to-end tests over a real long-lived HTTP connection)
 
 **To improve:**
 - Add integration tests for multi-step flows (register → verify → contribute → approve)
 - Test email worker retry logic with mocked SMTP failures
 - Test timezone edge cases (DST transitions)
-- Add WebSocket end-to-end tests (`TestClient.websocket_connect`)
-- Test presence/typing/read-receipt server-side logic
+- Add SSE end-to-end tests (real long-lived HTTP stream, `TestClient.stream`)
+- Add browser UI tests for reply/edit/delete/reactions
 
 ## CI Integration
 
@@ -387,7 +389,7 @@ uv run pytest tests/ -q || exit 1
 2. **Real DB:** SQLite temp file, no in-memory mocks
 3. **No internal mocks:** Only external services (IMDb) stubbed
 4. **Regression-proof:** Every bug fix gets a test
-5. **Fast:** 196 tests in ~51s (acceptable for pre-commit)
+5. **Fast:** 224 tests in ~47s (acceptable for pre-commit)
 6. **Readable:** Test names describe behavior (`test_member_upload_creates_draft_title_and_pending_links`)
 7. **Idempotency matters:** Social services use idempotency keys; tests guard them (`test_duplicate_send_is_idempotent`)
 8. **Datetime convention enforced:** Naive UTC in DB; tests would 500 on an aware value

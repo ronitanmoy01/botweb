@@ -1,7 +1,7 @@
 # MovieHub — Database Schema
 
 **Last updated:** December 2026  
-**Migration head:** `f81e9a2b6c4d5` | **Tests:** 196 passing (22 social)
+**Migration head:** `e2d4c8f7a1b3e5d9` | **Tests:** 224 passing
 
 All tables use:
 - `CHAR(32)` for IDs (lowercase hex UUIDs without hyphens)
@@ -259,7 +259,7 @@ Secure watch links per movie/series, moderated by admins.
 
 ## Social Features
 
-**Friends, real-time messaging, member directory, and notifications.** Migration `f80dcd6777d3` adds the social tables + `users.message_privacy`; follow-up `f81e9a2b6c4d5` adds `user_reports`.
+**Friends, real-time messaging, member directory, and notifications.** Migration `f80dcd6777d3` adds the social tables + `users.message_privacy`; follow-up `f81e9a2b6c4d5` adds `user_reports`; `e2d4c8f7a1b3e5d9` adds `message_reactions`, `message_events`, and the reply/edit/delete-for-everyone columns on `messages`.
 
 **Conventions**: All `created_at` / `*_at` columns are `TIMESTAMP WITHOUT TIME ZONE` (naive UTC). Every service writes `datetime.now(timezone.utc).replace(tzinfo=None)` via a `_utcnow()` helper. Writing an aware datetime raises `can't subtract offset-naive and offset-aware datetimes` on Postgres — this was a real 500 on `POST /friends/accept/`.
 
@@ -308,7 +308,7 @@ Canonical ordered pair — always exactly one row per pair.
 | last_seen_at | DATETIME | NULL | naive UTC |
 | updated_at | DATETIME | NN | server default now() |
 
-Written on WebSocket connect/disconnect. Single-process view — see deployment note in ARCHITECTURE.md.
+Written on SSE stream connect/disconnect and the throttled `POST /api/messages/presence` heartbeat. Online is computed by `presence.is_online_live()`: a live dispatcher connection OR `last_seen_at` within `PRESENCE_GRACE_SECONDS = 90`, so a crashed process cannot leave a user online. Single-process view — see deployment note in ARCHITECTURE.md.
 
 ### conversations
 
@@ -347,7 +347,10 @@ Exactly two rows per conversation. Per-user state lives here.
 | content | TEXT | NN | max 4000 chars (Pydantic) |
 | client_msg_id | VARCHAR(64) | NULL, indexed | client-generated idempotency key |
 | created_at | DATETIME | NN, indexed | server default now() |
-| delivered_at | DATETIME | NULL | naive UTC, set when a recipient socket accepted |
+| delivered_at | DATETIME | NULL | naive UTC, set when the recipient has a live SSE connection at send time |
+| reply_to_message_id | CHAR(32) | FK(messages) SET NULL, NULL | quoted reply target (added by `e2d4c8f7a1b3e5d9`) |
+| edited_at | DATETIME | NULL | naive UTC, set on edit (added by `e2d4c8f7a1b3e5d9`) |
+| deleted_for_all_at | DATETIME | NULL | delete-for-everyone; content blanked (added by `e2d4c8f7a1b3e5d9`) |
 
 `UNIQUE (sender_id, client_msg_id)` (idempotent retries). Composite index `(conversation_id, created_at)` backs history pagination.
 
@@ -360,6 +363,36 @@ Exactly two rows per conversation. Per-user state lives here.
 | deleted_at | DATETIME | NN | server default now() |
 
 `UNIQUE (message_id, user_id)`. One row hides that copy for that user; other participant keeps theirs.
+
+### message_reactions
+
+Added by `e2d4c8f7a1b3e5d9`.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| id | CHAR(32) | PK | |
+| message_id | CHAR(32) | FK(messages), NN, indexed | CASCADE |
+| user_id | CHAR(32) | FK(users), NN, indexed | CASCADE |
+| emoji | VARCHAR(8) | NN | allowlisted in `REACTION_EMOJIS` |
+| created_at | DATETIME | NN | server default now() |
+
+`UNIQUE (message_id, user_id, emoji)` (`uq_message_reaction`).
+
+### message_events
+
+The transactional outbox and the single SSE event-ID namespace. One row per **recipient**; written in the same transaction as the domain change, so replay is exact and ordered.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| id | INTEGER | PK, autoincrement | this is the SSE `id:` value |
+| kind | VARCHAR(32) | NN | message.new / message.ack / message.edit / message.deleted / message.reaction / message.read / message.delivered / notification.new / friend.request / friend.accepted |
+| dedupe_key | VARCHAR(191) | UNIQUE, NN, indexed | prevents double-publish on retries |
+| recipient_id | CHAR(32) | FK(users), NN, indexed | CASCADE |
+| conversation_id | CHAR(32) | FK(conversations), NULL, indexed | CASCADE |
+| payload | JSON | NN | event body sent as SSE `data:` |
+| created_at | DATETIME | NN, indexed | server default now() |
+
+Composite index `(recipient_id, id)` serves `Last-Event-ID` replay (`WHERE id > :last AND recipient_id = :me`). Typing and presence are never stored here and carry no `id:`, so they are never replayed.
 
 ### notifications
 
@@ -604,8 +637,9 @@ View tracking (visitor_id cookie, bot-filtered).
 | 036cc075c39f | Add avatar fields to users | d0e1f2a3b4c5 |
 | f80dcd6777d3 | Add social system tables (friends, messaging, notifications) | 036cc075c39f |
 | f81e9a2b6c4d5 | Add user_reports table | f80dcd6777d3 |
+| e2d4c8f7a1b3e5d9 | Add message_reactions, message_events, reply/edit/delete-for-everyone columns | f81e9a2b6c4d5 |
 
-**Current head:** `f81e9a2b6c4d5`
+**Current applied head:** `e2d4c8f7a1b3e5d9` (applied 2026-12-15).
 
 ---
 

@@ -1,7 +1,7 @@
 # MovieHub — Implementation Plan
 
 **Last updated:** December 2026  
-**Status:** Phases 1–11 complete (196 tests passing, 22 social)
+**Status:** Phases 1–11 complete (224 tests passing, 26 SSE)
 
 ## Overview
 
@@ -175,31 +175,30 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 - `app/services/friends.py`: send/accept/reject/cancel requests, remove_friend, reciprocal handling
 - `app/services/messaging.py`: get_or_create_conversation, send_message, load_history, mark_read, mute/unmute, delete_for_me
 - `app/services/notifications.py`: create_notification, unread_count, mark_read
-- `app/services/presence.py`: In-process presence registry + DB last_seen persistence
-- `app/services/chat_events.py`: Pydantic event schemas
-- `app/services/reports.py`: create/review/dismiss report
-- `app/core/websocket.py`: ConnectionManager (in-process, per-user socket sets, send_to_user, broadcast)
-- `app/dependencies/websocket_auth.py`: authenticate_websocket (session auth + Origin check)
+- `app/services/presence.py`: In-process presence registry + DB last_seen persistence + `is_online_live` (90s TTL)
+- `app/core/events.py`: EventDispatcher protocol, InMemoryDispatcher, publish_event (transactional outbox + in-process publish)
 - `app/routers/community/members.py`: Member directory (paginated, search, online/friend/block state)
 - `app/routers/community/social_friends.py`: Friends/requests/blocked lists + POST actions
 - `app/routers/community/messages.py`: Inbox, conversation, history, search, mute/unmute, mark-read
 - `app/routers/community/social_settings.py`: Privacy settings (everyone/friends_only/nobody)
 - `app/routers/community/notifications.py`: List, unread count, mark-read
-- `app/routers/community/chat.py`: WebSocket /ws/chat/ (session auth, Origin check, event loop)
+- `app/routers/community/events.py`: SSE stream GET /api/events/stream (cookie auth, Last-Event-ID replay, heartbeat)
+- `app/routers/community/api_messages.py`: HTTP mutations POST /api/messages/* (send/edit/delete/reactions/typing/read/presence/sync)
 - `app/routers/admin/social_moderation.py`: Reported messages queue
-- `static/js/chat.js`: WebSocket client, reconnect w/ backoff, typing, receipts, scroll, composer
-- `static/js/presence.js`: Presence heartbeat
+- `static/js/chat.js`: EventSource + fetch client, reconnect w/ Last-Event-ID, typing, receipts, scroll, composer, one live stream per tab
+- Presence: in-process dispatcher + 90s TTL (`presence.is_online_live`), no separate client file
 - `templates/community/`: members, friends, friend_requests, blocked_users, social_settings, notifications
 - `templates/messaging/`: inbox, conversation, search
 - `templates/admin/social_reports.html`: Admin moderation queue
 - Migration `f80dcd6777d3`: All social tables
 - Migration `f81e9a2b6c4d5`: user_reports table
+- Migration `e2d4c8f7a1b3e5d9`: message_reactions + message_events + message columns (applied)
 
 **Tests:** send/accept/reject/cancel/remove, block overrides all, everyone/friends_only/nobody + immediate effect, conversation create/reuse, send/persist/paginate, search+privacy, mute persists, mark-read cursor, notifications, unauthorized access, admin moderation audits
 
-**WebSocket:** Auto-connect on `/messages/` pages, authenticated via session, Origin-checked, `message.send/new/ack`, `typing.start/stop`, `presence.update`, `friend.request/accepted`, `notification.new`, heartbeat w/ 30s ping, reconnect w/ exponential backoff
+**SSE + HTTP REST:** Auto-connect via `EventSource` on `/messages/` pages, authenticated via cookie session, `message.new/edit/deleted/reaction/read/ack/typing`, `presence.change`, `friend.request/accepted`, `notification.new`, heartbeat `: ping` every 15s, reconnect w/ `Last-Event-ID` replay, mutations via `fetch()` + JSON body (CSRF token)
 
-**Deployment constraint:** Connection manager is in-process → **single app worker** required for real-time. Multi-worker broadcasting needs Redis Pub/Sub (not implemented).
+**Deployment constraint:** SSE dispatcher is in-process → **single app worker** required for real-time. Multi-worker broadcasting needs Redis Pub/Sub (not implemented).
 
 ## Phase 12 — SEO & Polish
 
@@ -217,9 +216,9 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 
 ## Current State
 
-**Test suite:** 196 tests passing (22 social), ~51s  
+**Test suite:** 224 tests passing (24 social + 26 SSE), ~47s  
 **Lines of code:** ~14,800 (app + tests)  
-**Migrations:** 20 (head `f81e9a2b6c4d5`)  
+**Migrations:** 21 (head `e2d4c8f7a1b3e5d9`)  
 **Templates:** 77 (public, auth, member, community, messaging, admin, emails, macros, components)
 
 **Deployed:** No (local dev only)  
@@ -227,7 +226,7 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 
 ## Known Limitations
 
-1. **Email worker + real-time chat in-process:** For multi-worker deployments (gunicorn -w 4), email worker can send duplicates and WebSocket connections split across workers (live messages won't cross them). Run one app process, or add Redis Pub/Sub for chat + `SELECT … FOR UPDATE SKIP LOCKED` for email.
+1. **Email worker + real-time chat in-process:** For multi-worker deployments (gunicorn -w 4), email worker can send duplicates and SSE connections split across workers (live events won't cross them). Run one app process, or add Redis Pub/Sub for the SSE dispatcher + `SELECT … FOR UPDATE SKIP LOCKED` for email.
 2. **No Redis caching:** Page load times depend on DB query speed; cache layer deferred until traffic justifies it
 3. **IMDb scraper fragile:** Cloudflare blocks can break scraping; fallback to manual fields, or add TMDB API
 4. **No JSON-LD:** Structured data for SEO (schema.org Movie/TVSeries) not implemented
@@ -250,7 +249,7 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 - Image thumbnails (Pillow, WebP conversion)
 
 ### Phase 15 — Advanced Features
-- Multi-worker real-time (Redis Pub/Sub for WebSocket broadcasting)
+- Multi-worker real-time (Redis Pub/Sub for the SSE dispatcher)
 - Advanced search (PostgreSQL full-text, faceted filters)
 - User recommendations (collaborative filtering)
 - Multi-language UI (i18n via Babel)

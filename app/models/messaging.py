@@ -22,7 +22,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 
@@ -93,8 +93,29 @@ class Message(Base):
     sender_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     content: Mapped[str] = mapped_column(Text)
     client_msg_id: Mapped[str | None] = mapped_column(String(64), default=None)
+    reply_to_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL"), default=None
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    deleted_for_all_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+
+    # Quoted reply target, eagerly loaded so the template can read it after the
+    # session closes (async route renders the template before the session exits,
+    # but the partials are reused by history fetches that pass loaded messages).
+    reply_to: Mapped["Message | None"] = relationship(
+        "Message",
+        primaryjoin="Message.id == Message.reply_to_message_id",
+        remote_side="Message.id",
+        lazy="selectin",
+    )
+    # Reaction rows live in a different module; string target avoids a circular import.
+    reactions: Mapped[list["MessageReaction"]] = relationship(
+        "MessageReaction",
+        back_populates="message",
+        lazy="selectin",
+    )
 
 
 class MessageDeletion(Base):

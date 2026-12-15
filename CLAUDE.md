@@ -2,7 +2,7 @@
 
 A community-driven movie and TV series discovery platform with content moderation, secure vault links, and a points-based reputation system. Built with FastAPI, Jinja2 SSR, and SQLAlchemy async.
 
-**Status:** Production-ready | **Tests:** 196/196 passing | **Migration head:** `f81e9a2b6c4d5`
+**Status:** Production-ready | **Tests:** 224/224 passing | **Migration head:** `e2d4c8f7a1b3e5d9`
 
 ---
 
@@ -39,7 +39,7 @@ Visit `http://localhost:8000` and log in with your super admin credentials.
 | **Frontend** | Jinja2 SSR, HTMX, Tailwind CSS CDN | No build step, no Node |
 | **Auth** | Argon2id, session-based | 14-day expiry, CSRF on every POST, login lockout after 5 failures |
 | **Email** | aiosmtplib + background worker | Retry with exponential backoff, DB-backed outbox |
-| **Testing** | pytest, integration-first | 196 tests (~51s), ~85% coverage, temp SQLite per test |
+| **Testing** | pytest, integration-first | 224 tests (~47s), ~85% coverage, temp SQLite per test |
 
 **Key architectural choices:**
 - **Async everywhere:** No sync DB calls, no thread pools
@@ -67,8 +67,8 @@ botweb/
 │   └── scripts/           CLI tools (create_admin, import_imdb, add_points)
 ├── templates/             Jinja2 HTML (77 templates: public, auth, member, community, messaging, admin, emails, components, macros)
 ├── static/                Minimal CSS overrides (Tailwind does the rest)
-├── migrations/            Alembic async migrations (head f81e9a2b6c4d5, 20 revisions)
-├── tests/                 pytest (196 tests across 24 files)
+├── migrations/            Alembic async migrations (head e2d4c8f7a1b3e5d9, 21 revisions)
+├── tests/                 pytest (224 tests across 23 files)
 ├── docs/                  PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM, IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ├── .env.example           All MOVIEHUB_* env vars documented
 ├── CLAUDE.md              This file
@@ -130,7 +130,7 @@ botweb/
 - **Editable display name** (free or point-charged per settings)
 - **Invitations:** Members spend points to invite others, earn reward when invitee verifies
 - **Friends system:** Send/accept/reject friend requests, block/unblock users, friends-only privacy mode
-- **Real-time messaging:** WebSocket-powered one-to-one chat with typing indicators, read receipts, live badge updates
+- **Real-time messaging:** Server-Sent Events (one `/api/events/stream` per tab) + HTTP REST for mutations — typing indicators, read receipts, live badge updates, `Last-Event-ID` replay via the `MessageEvent` outbox
 - **Message privacy:** Everyone/friends-only/nobody modes; block overrides all permissions
 - **Member directory:** Paginated member list with search, online status, friend/block state badges
 - **Notifications:** Friend requests, friend accepts, new messages — bell icon with unread count
@@ -209,7 +209,7 @@ All settings in `/admin-panel/settings/` are stored in the `site_settings` table
 - **Seed helpers:** `_seed_user()`, `_seed_movie()`, etc. in `tests/conftest.py`
 - **No internal mocks:** Only external services (IMDb scraper) are stubbed
 - **Regression tests:** Every bug fix gets a test that would have caught it
-- **Run before commit:** `uv run pytest -q` (196 tests in ~51s)
+- **Run before commit:** `uv run pytest -q` (224 tests in ~47s)
 - **Coverage target:** 85%+ (current: ~85%)
 
 ### Points System Rules
@@ -317,7 +317,7 @@ All settings use `MOVIEHUB_*` prefix. See `.env.example` for full list with inli
 
 | Issue | Impact | Workaround / Path Forward |
 |-------|--------|---------------------------|
-| **Real-time chat is single-process** | WebSocket broadcasting is in-process; `--workers > 1` splits users across processes and live messages won't cross them | Run one app process for real-time, or add Redis Pub/Sub for the connection manager |
+| **Real-time chat is single-process** | SSE dispatcher is in-process; `--workers > 1` splits users across processes and live events won't cross them | Run one app process for real-time, or add Redis Pub/Sub for the dispatcher |
 | **Email worker runs per process** | Duplicate sends with `--workers > 1` | Run one app process (default guidance), or add `SELECT … FOR UPDATE SKIP LOCKED` |
 | **IMDb scraper uses curl-cffi** | Cloudflare changes can break imports | Falls back to manual fields; consider TMDB API as alternative |
 | **CSP allows `unsafe-inline`** | Templates use inline `<script>` and `onclick=` | Move JS to external files for stricter CSP |
@@ -337,7 +337,7 @@ Comprehensive docs in `docs/`:
 |------|---------|
 | **PRD.md** | Product requirements, features, user flows, success metrics, out-of-scope |
 | **ARCHITECTURE.md** | Stack decisions, layout, auth, security headers, deployment considerations, social system |
-| **DATABASE_SCHEMA.md** | 25 tables with full DDL, indexes, FKs, migration history, conventions, social schema |
+| **DATABASE_SCHEMA.md** | 38 tables with full DDL, indexes, FKs, migration history, conventions, social schema |
 | **DESIGN_SYSTEM.md** | Colors, typography, spacing, components (buttons, cards, forms), accessibility |
 | **IMPLEMENTATION_PLAN.md** | 11 build phases with deliverables, test counts, migration order, decision log |
 | **TESTING.md** | Test strategy (integration-first), fixtures, patterns, coverage, debugging, CI, social tests |

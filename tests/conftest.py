@@ -47,6 +47,7 @@ def _isolate_state():
     from app.models.email import EmailOutbox
     from app.models.friends import FriendRequest, Friendship, UserBlock, UserPresence
     from app.models.messaging import Conversation, MessageReport, UserReport
+    from app.models.messages import MessageEvent, MessageReaction
     from app.models.site_settings import SiteSetting
     from app.models.user import User
     from app.models.vault import VaultLink
@@ -70,6 +71,8 @@ def _isolate_state():
             await session.execute(delete(VaultLink))
             await session.execute(delete(MessageReport))
             await session.execute(delete(UserReport))
+            await session.execute(delete(MessageEvent))
+            await session.execute(delete(MessageReaction))
             await session.execute(delete(Conversation))
             await session.execute(delete(FriendRequest))
             await session.execute(delete(Friendship))

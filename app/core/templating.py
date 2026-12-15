@@ -9,9 +9,11 @@ from app.models.user import ADMIN_ROLES
 
 def _page_context(request: Request) -> dict:
     from app.dependencies.auth import get_csrf_token
+    from app.services.messaging import REACTION_EMOJIS
     # Set by the global get_current_user dependency in app.main, so every page sees the signed-in user.
     return {
         "current_user": getattr(request.state, "current_user", None),
+        "reaction_emojis": REACTION_EMOJIS,
         "admin_roles": ADMIN_ROLES,
         "csrf_token": get_csrf_token(request),
         "unread_messages": getattr(request.state, "unread_messages", 0),
@@ -108,6 +110,19 @@ templates.env.globals["local_tz_name"] = get_settings().timezone
 templates.env.globals["turnstile_site_key"] = lambda: get_settings().turnstile_site_key
 templates.env.filters["poster_url"] = _poster_url
 templates.env.filters["person_links"] = _person_links
+
+
+def _message_reactions_state(message) -> dict:
+    """Reaction state for the client: the full list (with user ids, so the viewer
+    can tell whether they already reacted) and per-emoji counts for display."""
+    reactions = [{"emoji": r.emoji, "user_id": str(r.user_id)} for r in (message.reactions or [])]
+    counts: dict[str, int] = {}
+    for r in reactions:
+        counts[r["emoji"]] = counts.get(r["emoji"], 0) + 1
+    return {"list": reactions, "counts": counts}
+
+
+templates.env.filters["message_reactions_state"] = _message_reactions_state
 
 
 def _local_dt(value):

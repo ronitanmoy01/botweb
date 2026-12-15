@@ -2,8 +2,8 @@
 
 **Status:** All planned phases implemented  
 **Last updated:** December 2026  
-**Tests:** 196 passing (0 failures)  
-**Migration head:** `f81e9a2b6c4d5` (20 migrations)
+**Tests:** 224 passing (0 failures)  
+**Migration head:** `e2d4c8f7a1b3e5d9` (21 migrations)
 
 ## What Was Built
 
@@ -48,13 +48,13 @@ A movie and TV series discovery platform with community contributions, a moderat
 - Member directory: paginated, searchable, with online status, friend state, block state
 - Privacy modes: everyone / friends_only / nobody, applied immediately
 - One-to-one private messaging: conversation history, pagination, search
-- Real-time WebSocket chat: live message delivery, typing indicators, read receipts, presence updates
+- Real-time chat over SSE + HTTP REST: live message delivery, typing indicators, read receipts, presence updates, replay on reconnect
 - Notifications: friend requests, friend accepts, new messages — bell icon with unread count
 - Message reports: users report, admins review/dismiss, audited
-- In-process ConnectionManager: multi-tab support, reconnect with backoff, Origin check, session auth
-- 22 tests covering friends, blocking, messaging, privacy, notifications, reports, unauthorized access
+- In-process event dispatcher: one SSE stream per tab, Last-Event-ID replay from the MessageEvent outbox, presence TTL (90s)
+- 23 tests in tests/test_sse_events.py covering streaming, replay, typing, presence, receipts, dedupe, privacy, CSRF, multi-tab
 
-**Deployment constraint:** Connection manager is in-process → single app worker required for real-time. Multi-worker needs Redis Pub/Sub (not implemented).
+**Deployment constraint:** Event dispatcher is in-process → single app worker required for real-time. Multi-worker needs Redis Pub/Sub (not implemented).
 
 ### Members
 - Favorites and watchlist for movies and series
@@ -107,7 +107,7 @@ Values persist in the `site_settings` table, hydrate the live config at startup,
 | HTML templates | 77 |
 | Database tables | 36 (+ 4 association tables) |
 | Migrations | 20 (head `f81e9a2b6c4d5`) |
-| Tests | 196 (all passing, ~51s) |
+| Tests | 224 (all passing, ~47s) |
 | Approx. coverage | 85% |
 | Lines of code (app + tests) | ~14,800 |
 
@@ -118,7 +118,7 @@ botweb/
 ├── app/
 │   ├── core/          config, database, templating, security
 │   ├── models/        users, catalog, community, vault, email, tokens, analytics, audit, settings, friends, messaging
-│   ├── services/      points, invitations, vault, email, email_worker, site_settings, media, tokens, admin_log, analytics, social_permissions, friends, messaging, notifications, presence, chat_events, reports, avatar_service
+│   ├── services/      points, invitations, vault, email, email_worker, site_settings, media, tokens, admin_log, analytics, social_permissions, friends, messaging, notifications, presence, reports, avatar_service
 │   ├── dependencies/  auth (current user, roles, CSRF)
 │   ├── routers/
 │   │   ├── admin/     dashboard, settings, movies, series, taxonomies, users,
@@ -128,7 +128,7 @@ botweb/
 │   │   ├── member/    community (contribute, invites, favorites, watchlist),
 │   │   │              features, social, points
 │   │   ├── community/ leaderboard, public_profile, members, social_friends, messages,
-│   │   │              notifications, social_settings, chat (WebSocket)
+│   │   │              notifications, social_settings, events (SSE), api_messages
 │   │   └── public/    home, catalog, person
 │   └── scripts/       create_admin, import_imdb, add_points
 ├── templates/
@@ -144,8 +144,8 @@ botweb/
 │   ├── emails/        verification, invitation, password_reset, test_email
 │   ├── components/    header, footer, social, vault
 │   └── macros/        avatar
-├── migrations/        20 Alembic revisions
-├── tests/             196 tests across 24 files
+├── migrations/        21 Alembic revisions
+├── tests/             224 tests across 23 files
 ├── docs/              PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
 │                      IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, this file
 ├── static/
@@ -212,7 +212,7 @@ These were considered and left out; none are needed for the site to function:
 
 | Gap | Impact | Path forward |
 |---|---|---|
-| Email worker + real-time chat in-process | Duplicate sends and split WebSocket connections with multi-worker | Single worker process, or add Redis Pub/Sub + `SKIP LOCKED` |
+| Email worker + real-time chat in-process | Duplicate sends and split SSE streams with multi-worker | Single worker process, or add Redis Pub/Sub + `SKIP LOCKED` |
 | Tailwind/HTMX from CDN | Runtime third-party dependency; CSP needs `unsafe-inline` | Compile Tailwind standalone, vendor HTMX with SRI |
 | SMTP password plaintext in DB | Database readers can see it | Keep it in `.env` instead |
 | IMDb scraper depends on curl-cffi | Cloudflare changes can break imports | Falls back to manual entry; add TMDB API |
@@ -231,4 +231,4 @@ These were considered and left out; none are needed for the site to function:
 
 All planned phases are implemented and tested. The application is deployable — the only blockers are owner decisions (content rights, hosting), not missing functionality.
 
-196 tests pass. Migrations are at head. Settings work end to end.
+224 tests pass. Migrations are at head. Settings work end to end.

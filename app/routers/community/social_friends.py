@@ -13,7 +13,7 @@ from app.core.templating import templates
 from app.dependencies.auth import check_csrf, get_current_user
 from app.models.friends import FriendRequest, FriendRequestStatus, Friendship, UserBlock
 from app.models.user import User
-from app.services import friends, notifications, social_permissions
+from app.services import friends, notifications, presence, social_permissions
 from app.models.messaging import NotificationType
 import json
 
@@ -51,7 +51,11 @@ async def friends_list(
             continue
         if q.strip() and q.lower() not in (friend.display_name or "").lower():
             continue
-        friend_list.append({"user": friend, "friendship": friendship})
+        friend_list.append({
+            "user": friend,
+            "friendship": friendship,
+            "online": await presence.is_online_live(session, friend.id),
+        })
 
     friend_list.sort(key=lambda x: x["user"].display_name or x["user"].email)
     return templates.TemplateResponse(

@@ -3,7 +3,6 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.requests import HTTPConnection
 
 from app.core.database import get_session
 from app.core.security import csrf_matches, new_csrf_token
@@ -24,17 +23,14 @@ def check_csrf(request: Request, sent: str) -> None:
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
 
-async def get_current_user(request: HTTPConnection, session: AsyncSession = Depends(get_session)) -> User | None:
-    # HTTPConnection (not Request) so this also resolves on WebSocket scopes, where
-    # the app-wide dependency in main.py runs but no Request object exists.
+async def get_current_user(request: Request, session: AsyncSession = Depends(get_session)) -> User | None:
     raw_id = request.session.get(SESSION_USER_KEY)
     if not raw_id:
         return None
     user = await session.get(User, uuid.UUID(raw_id))
     user = user if user and user.is_active else None
     request.state.current_user = user  # read by the template context processor
-    if user is not None and isinstance(request, Request):
-        # Header badges — HTTP only; a WebSocket has no header to render.
+    if user is not None:
         # Header badges. Cheap aggregate counts, one per badge.
         from sqlalchemy import func, or_, select
 

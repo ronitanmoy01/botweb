@@ -9,7 +9,7 @@ from app.core.database import get_session
 from app.core.templating import templates
 from app.dependencies.auth import get_current_user
 from app.models.user import User
-from app.services import friends, social_permissions
+from app.services import friends, presence, social_permissions
 
 router = APIRouter(include_in_schema=False)
 PER_PAGE = 24
@@ -20,6 +20,7 @@ async def members_list(
     request: Request,
     q: str = Query(""),
     page: int = Query(1, ge=1),
+    online: bool = Query(False),
     user: User | None = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> HTMLResponse:
@@ -42,10 +43,26 @@ async def members_list(
             # Independent of friendship: block, self, and the recipient's privacy
             # setting decide whether a Message button is shown.
             message_allowed = await social_permissions.can_message(session, user, member)
-        members.append({"user": member, "status": status, "message_allowed": message_allowed})
+        is_online = await presence.is_online_live(session, member.id)
+        if online and not is_online:
+            continue
+        members.append({
+            "user": member,
+            "status": status,
+            "message_allowed": message_allowed,
+            "online": is_online,
+        })
 
     return templates.TemplateResponse(
         request,
         "community/members.html",
-        {"page_title": "Members", "members": members, "query": q, "page": page, "per_page": PER_PAGE},
+        {
+            "page_title": "Online Members" if online else "Members",
+            "members": members,
+            "query": q,
+            "page": page,
+            "per_page": PER_PAGE,
+            "online_only": online,
+            "online_count": sum(1 for m in members if m["online"]),
+        },
     )

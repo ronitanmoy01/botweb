@@ -1,19 +1,27 @@
 """Presence tracking: who is online right now.
 
-Connection state lives in the in-process ConnectionManager (app/core/websocket.py).
-This service records the durable last-seen snapshot and online flag in the DB,
-written on transitions only (connect / disconnect), never on every heartbeat, so
-the database is not hammered. Querying presence is done through the manager; the
-DB row is the fallback for last-seen after a restart.
+Live connection state lives in the SSE dispatcher (app/core/events.py). This
+service records the durable last-seen snapshot and online flag in the DB, written
+on transitions only (connect / disconnect), never on every heartbeat, so the
+database is not hammered.
+
+``is_online_live`` combines the two so a crashed process cannot leave a user
+"online" forever: a live connection wins, otherwise the last heartbeat must be
+within ``PRESENCE_GRACE_SECONDS``.
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.events import dispatcher
 from app.models.friends import UserPresence
+
+# A user counts as online for this long after their last heartbeat. Covers a
+# dropped connection before the browser reconnects.
+PRESENCE_GRACE_SECONDS = 90
 
 
 def _utcnow() -> datetime:
@@ -34,6 +42,21 @@ async def set_online(session: AsyncSession, user_id: uuid.UUID, is_online: bool)
     await session.commit()
 
 
+async def touch(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Refresh last_seen from a heartbeat without writing on every call."""
+    presence = await session.scalar(select(UserPresence).where(UserPresence.user_id == user_id))
+    now = _utcnow()
+    if presence is None:
+        session.add(UserPresence(user_id=user_id, is_online=True, last_seen_at=now))
+        await session.commit()
+        return
+    # One write per PRESENCE_GRACE_SECONDS/3 keeps the row fresh without hammering.
+    if presence.last_seen_at is None or (now - presence.last_seen_at).total_seconds() > PRESENCE_GRACE_SECONDS / 3:
+        presence.last_seen_at = now
+        presence.is_online = True
+        await session.commit()
+
+
 async def last_seen(session: AsyncSession, user_id: uuid.UUID) -> datetime | None:
     presence = await session.scalar(select(UserPresence).where(UserPresence.user_id == user_id))
     return presence.last_seen_at if presence else None
@@ -42,3 +65,39 @@ async def last_seen(session: AsyncSession, user_id: uuid.UUID) -> datetime | Non
 async def is_online_in_db(session: AsyncSession, user_id: uuid.UUID) -> bool:
     presence = await session.scalar(select(UserPresence).where(UserPresence.user_id == user_id))
     return bool(presence and presence.is_online)
+
+
+async def is_online_live(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """True when the user has a live SSE connection or a recent heartbeat."""
+    if dispatcher.has_connection(user_id):
+        return True
+    presence = await session.scalar(select(UserPresence).where(UserPresence.user_id == user_id))
+    if presence is None or presence.last_seen_at is None:
+        return False
+    return presence.last_seen_at > _utcnow() - timedelta(seconds=PRESENCE_GRACE_SECONDS)
+
+
+async def conversation_partners(session: AsyncSession, user_id: uuid.UUID) -> list[uuid.UUID]:
+    """The other participant of every conversation this user is in."""
+    from app.models.messaging import ConversationMember
+
+    conv_ids = select(ConversationMember.conversation_id).where(ConversationMember.user_id == user_id)
+    rows = await session.scalars(
+        select(ConversationMember.user_id).where(
+            ConversationMember.conversation_id.in_(conv_ids),
+            ConversationMember.user_id != user_id,
+        )
+    )
+    return list(rows.all())
+
+
+def broadcast_presence(user_id: uuid.UUID, online: bool, partners: list[uuid.UUID]) -> None:
+    """Push an ephemeral ``presence.change`` (no row, no ``id:``) to each partner's stream.
+
+    This is what flips the conversation-header dot: the client listens for
+    ``presence.change`` but nothing emitted it before, so an online user never
+    showed green.
+    """
+    payload = {"type": "presence.change", "data": {"user_id": str(user_id), "online": online}}
+    for partner_id in partners:
+        dispatcher.publish(partner_id, payload)

@@ -71,6 +71,8 @@ async def conversation_view(
 
     history = await messaging.load_history(session, conversation.id, user.id)
     member = await messaging.member_of(session, conversation.id, user.id)
+    from app.services import presence
+    other_online = await presence.is_online_live(session, other.id)
     # Viewing the conversation marks it read: advance the cursor to the newest
     # message from the other participant, so the header unread badge clears.
     for msg in reversed(history):
@@ -90,6 +92,7 @@ async def conversation_view(
             "other": other,
             "messages": history,
             "muted": bool(member and member.muted),
+            "other_online": other_online,
         },
     )
 
@@ -114,7 +117,10 @@ async def history_partial(
     conversation, _created = await messaging.get_or_create_conversation(session, user.id, other_id)
     if conversation is None:
         return HTMLResponse("", status_code=404)
-    before_id = uuid.UUID(before) if before else None
+    try:
+        before_id = uuid.UUID(before) if before else None
+    except (ValueError, TypeError):
+        return HTMLResponse("", status_code=404)
     older = await messaging.load_history(session, conversation.id, user.id, before=before_id)
     return templates.TemplateResponse(
         request, "messaging/partials/message_list.html", {"messages": older, "conversation": conversation}

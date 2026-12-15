@@ -1,8 +1,7 @@
-"""Authenticated social pages render, and the WebSocket actually carries a message.
+"""Authenticated social pages render, and the SSE stream delivers events.
 
 These are the checks the route-probe tests do not make: a signed-in user gets a
-rendered page (not a redirect), and a real socket round-trip persists a message
-and delivers it to the recipient.
+rendered page (not a redirect), and the SSE stream is authenticated by cookie.
 """
 
 import asyncio
@@ -13,7 +12,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.security import hash_password
 from app.main import app
@@ -112,22 +110,23 @@ def test_admin_report_queue_renders(client):
     assert "User Reports" in r.text
 
 
-def test_websocket_rejects_anonymous():
-    """Anonymous connections are refused with 1008."""
+def test_sse_stream_rejects_anonymous():
+    """Anonymous callers get 401 before any streaming starts."""
     with TestClient(app) as anon:
-        origin = get_settings().app_base_url
-        with pytest.raises(Exception):
-            with anon.websocket_connect("/ws/chat/", headers={"origin": origin}) as ws:
-                ws.receive_json()
+        r = anon.get("/api/events/stream")
+        assert r.status_code == 401
+        assert r.headers.get("content-type", "").startswith("application/json")
 
 
-def test_websocket_rejects_foreign_origin(client):
-    user = _seed_user(_addr("origin"), "origin")
+def test_sse_stream_requires_auth_and_sets_stream_headers(client):
+    user = _seed_user(_addr("sse_headers"), "sse_headers")
     _login(client, user.email)
-
-    with pytest.raises(Exception):
-        with client.websocket_connect("/ws/chat/", headers={"origin": "https://evil.example"}) as ws:
-            ws.receive_json()
+    # EventSource closes after the first event; use a raw stream read with a timeout.
+    with client.stream("GET", "/api/events/stream") as r:
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/event-stream")
+        assert r.headers.get("x-accel-buffering") == "no"
+        assert r.headers.get("cache-control") == "no-cache"
 
 def _set_privacy(user_id, privacy):
     async def run():
@@ -166,3 +165,68 @@ def test_members_directory_message_button_respects_privacy(client):
     body = client.get("/members/").text
     assert f"/messages/{open_target.id}/" in body
     assert f"/messages/{closed_target.id}/" not in body
+
+
+def test_conversation_history_renders_hover_actions_and_reaction_state(client):
+    """Both sides get Reply + emoji on history rows; Edit/Delete only on own messages."""
+    from app.services import messaging
+
+    alice = _seed_user(_addr("hist_a"), "hist_a")
+    bob = _seed_user(_addr("hist_b"), "hist_b")
+
+    async def seed(session):
+        conv, _ = await messaging.get_or_create_conversation(session, alice.id, bob.id)
+        await messaging.send_message(session, alice, conv.id, "from alice", "c1")
+        await messaging.send_message(session, bob, conv.id, "from bob", "c2")
+        from sqlalchemy import select
+        return list((await session.scalars(select(Message).where(Message.conversation_id == conv.id))).all())
+
+    messages = _run(seed)
+    alice_msg = next(m for m in messages if m.content == "from alice")
+    bob_msg = next(m for m in messages if m.content == "from bob")
+
+    # Alice views the conversation: her own message has Edit/Delete, Bob's only Reply.
+    _login(client, alice.email)
+    body = client.get(f"/messages/{bob.id}/").text
+    assert 'data-action="reply"' in body
+    assert 'data-action="edit"' in body
+    assert 'data-action="delete"' in body
+    assert 'data-emoji="👍"' in body
+    # Split on the message id attribute; each chunk is one message card.
+    alice_card = body.split(f'data-message-id="{alice_msg.id}"')[1].split('data-message-id="')[0]
+    bob_card = body.split(f'data-message-id="{bob_msg.id}"')[1].split('data-message-id="')[0]
+    assert 'data-action="edit"' in alice_card
+    assert 'data-action="delete"' in alice_card
+    assert 'data-action="reply"' in bob_card
+    assert 'data-action="edit"' not in bob_card
+    assert 'data-action="delete"' not in bob_card
+    assert 'data-emoji="👍"' in bob_card
+
+    # Bob views the conversation: now his own message has Edit/Delete.
+    client.cookies.clear()
+    _login(client, bob.email)
+    bob_body = client.get(f"/messages/{alice.id}/").text
+    bob_own = bob_body.split(f'data-message-id="{bob_msg.id}"')[1].split('data-message-id="')[0]
+    assert 'data-action="edit"' in bob_own
+    assert 'data-action="delete"' in bob_own
+
+
+def test_members_directory_online_filter_and_dot(client):
+    viewer = _seed_user(_addr("dir_viewer"), "dir_viewer")
+    online_user = _seed_user(_addr("dir_online"), "dir_online")
+    offline_user = _seed_user(_addr("dir_offline"), "dir_offline")
+
+    from app.core.events import dispatcher
+    queue = dispatcher.subscribe(online_user.id)
+    try:
+        _login(client, viewer.email)
+        body = client.get("/members/").text
+        assert 'data-presence-dot title="Online"' in body
+        assert 'data-presence-dot title="Offline"' in body
+        assert "online" in body
+
+        filtered = client.get("/members/?online=1").text
+        assert "dir_online" in filtered
+        assert "dir_offline" not in filtered
+    finally:
+        dispatcher.unsubscribe(online_user.id, queue)

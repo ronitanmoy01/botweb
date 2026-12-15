@@ -19,6 +19,7 @@ from app.models.messaging import (
     Notification,
     UserReport,
 )
+from app.models.messages import MessageEvent, MessageReaction
 from app.models.redirect import SlugRedirect
 from app.models.site_settings import SiteSetting
 from app.models.tokens import EmailVerificationToken, PasswordResetToken
@@ -41,6 +42,8 @@ __all__ = [
     "Language",
     "Message",
     "MessageDeletion",
+    "MessageEvent",
+    "MessageReaction",
     "MessageReport",
     "Movie",
     "Notification",

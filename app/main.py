@@ -11,12 +11,14 @@ from app.dependencies.auth import get_current_user
 from app.routers import health, seo
 from app.routers.admin import analytics as admin_analytics, applications as admin_applications, audit as admin_audit, contributions as admin_contributions, dashboard, mail_log, moderation, movies as admin_movies, series as admin_series, settings as admin_settings, social_moderation, taxonomies as admin_taxonomies, users as admin_users, vault as admin_vault
 from app.routers.auth import accounts, email_verification, password_reset, profile
-from app.routers.community import chat, leaderboard, members, messages, notifications, public_profile, social_friends, social_settings
+from app.routers.community import leaderboard, members, messages, notifications, public_profile, social_friends, social_settings
+from app.routers.community import api_messages, events
 from app.routers.member import community as member_community, features as member_features, points as member_points, social as member_social
 from app.routers.public import catalog, home, person
 from app.services import email_worker
 
 SESSION_MAX_AGE_SECONDS = 14 * 24 * 60 * 60
+PRUNE_INTERVAL_SECONDS = 3600
 logger = logging.getLogger(__name__)
 
 
@@ -33,11 +35,13 @@ def create_app() -> FastAPI:
 
     _email_worker_stop: asyncio.Event | None = None
     _email_worker_task: asyncio.Task | None = None
+    _prune_stop: asyncio.Event | None = None
+    _prune_task: asyncio.Task | None = None
 
     @app.on_event("startup")
     async def _start_email_worker() -> None:
         """Drain the email outbox on a background task. Never crashes the app if SMTP is misconfigured."""
-        nonlocal _email_worker_stop, _email_worker_task
+        nonlocal _email_worker_stop, _email_worker_task, _prune_stop, _prune_task
         # Apply the admin's saved settings before anything reads the config, so a
         # change from the settings page survives a restart.
         from app.core.database import SessionLocal
@@ -48,6 +52,10 @@ def create_app() -> FastAPI:
                 await _site_settings.apply_stored(session, settings)
         except Exception:  # noqa: BLE001 - a missing table on first boot must not stop the app
             logger.warning("Could not load saved site settings; using .env values.")
+        # Independent of SMTP: the SSE outbox must not grow forever.
+        _prune_stop = asyncio.Event()
+        _prune_task = asyncio.create_task(_prune_events_loop(_prune_stop))
+
         if not email_worker.worker_available():
             if settings.mail_enabled and not settings.email_configured:
                 logger.warning("Email is enabled but SMTP is not fully configured; the worker will not start.")
@@ -56,9 +64,32 @@ def create_app() -> FastAPI:
         _email_worker_task = asyncio.create_task(email_worker.worker_loop(_email_worker_stop))
         logger.info("Email worker started")
 
+    async def _prune_events_loop(stop: asyncio.Event) -> None:
+        """Drop SSE events past the retention window once an hour."""
+        from app.core.database import SessionLocal
+        from app.core.events import prune_events
+
+        while not stop.is_set():
+            try:
+                async with SessionLocal() as session:
+                    await prune_events(session)
+            except Exception:  # noqa: BLE001 - a prune failure must not take the app down
+                logger.exception("SSE event prune failed")
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=PRUNE_INTERVAL_SECONDS)
+            except asyncio.TimeoutError:
+                pass
+
     @app.on_event("shutdown")
     async def _stop_email_worker() -> None:
-        nonlocal _email_worker_stop, _email_worker_task
+        nonlocal _email_worker_stop, _email_worker_task, _prune_stop, _prune_task
+        if _prune_stop is not None:
+            _prune_stop.set()
+        if _prune_task is not None:
+            try:
+                await asyncio.wait_for(_prune_task, timeout=30)
+            except (asyncio.TimeoutError, Exception):  # noqa: BLE001 - shutdown must not hang
+                _prune_task.cancel()
         if _email_worker_stop is not None:
             _email_worker_stop.set()
         if _email_worker_task is not None:
@@ -82,7 +113,7 @@ def create_app() -> FastAPI:
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com https://challenges.cloudflare.com; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https:; "
-            "connect-src 'self' ws: wss: https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+            "connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
         )
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -116,7 +147,8 @@ def create_app() -> FastAPI:
     app.include_router(messages.router)
     app.include_router(social_settings.router)
     app.include_router(notifications.router)
-    app.include_router(chat.router)
+    app.include_router(events.router)
+    app.include_router(api_messages.router)
     app.include_router(admin_settings.router)
     app.include_router(mail_log.router)
     app.include_router(admin_applications.router)

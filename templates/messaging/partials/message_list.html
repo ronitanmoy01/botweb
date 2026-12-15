@@ -1,12 +1,45 @@
 {% if messages %}
 {% for message in messages %}
-<div class="flex {% if message.sender_id == current_user.id %}justify-end{% endif %}">
-  <div class="max-w-[75%] rounded-lg px-4 py-2 text-sm {% if message.sender_id == current_user.id %}bg-accent/80 text-black{% else %}bg-surface border border-white/10 text-white{% endif %}"
-       data-message-id="{{ message.id }}">
-    {{ message.content }}
-    <div class="mt-1 text-[10px] {% if message.sender_id == current_user.id %}text-black/60{% else %}text-gray-500{% endif %}">
-      {{ message.created_at|format_dt }}
+{% set is_mine = message.sender_id == current_user.id %}
+{% set rx = message|message_reactions_state %}
+<div class="flex {% if is_mine %}justify-end{% endif %}">
+  <div class="group max-w-[75%] rounded-lg px-4 py-2 text-sm {% if is_mine %}bg-accent/80 text-black{% else %}bg-surface border border-white/10 text-white{% endif %}"
+       data-message-id="{{ message.id }}" data-sender-id="{{ message.sender_id }}"
+       {% if not message.deleted_for_all_at %}data-reactions-json='{{ rx.list|tojson }}'{% endif %}>
+    {% if message.deleted_for_all_at %}
+      <em class="opacity-60">This message was deleted</em>
+    {% else %}
+      {% if message.reply_to_message_id and message.reply_to %}
+      <div class="mb-1 rounded bg-black/10 px-2 py-1 text-[11px] {% if is_mine %}text-black/60{% else %}text-gray-400{% endif %}">↩ {{ message.reply_to.content[:80] }}</div>
+      {% elif message.reply_to_message_id %}
+      <div class="mb-1 rounded bg-black/10 px-2 py-1 text-[11px] {% if is_mine %}text-black/60{% else %}text-gray-400{% endif %}">↩ …</div>
+      {% endif %}
+      <span data-body>{{ message.content }}</span>
+    {% endif %}
+    <div class="mt-1 flex items-center gap-2 text-[10px] {% if is_mine %}text-black/60{% else %}text-gray-500{% endif %}">
+      <span>{{ message.created_at|format_dt }}</span>
+      {% if message.edited_at %}<span data-edited>(edited)</span>{% endif %}
+      {% if is_mine %}<span data-status>{{ 'Delivered' if message.delivered_at else 'Sent' }}</span>{% endif %}
     </div>
+    {% if not message.deleted_for_all_at %}
+    <div data-reactions class="mt-1 flex flex-wrap gap-1" data-counts='{{ rx.counts|tojson }}'>
+      {% for emoji, n in rx.counts.items() %}
+      <span class="rounded bg-white/10 px-1 text-[10px]">{{ emoji }}{% if n > 1 %} {{ n }}{% endif %}</span>
+      {% endfor %}
+    </div>
+    <div class="mt-1 hidden gap-1 group-hover:flex">
+      <button type="button" data-action="reply" class="text-[10px] {% if is_mine %}text-black/60{% else %}text-gray-400{% endif %} hover:underline">Reply</button>
+      {% if is_mine %}
+      <button type="button" data-action="edit" class="text-[10px] text-black/60 hover:underline">Edit</button>
+      <button type="button" data-action="delete" class="text-[10px] text-black/60 hover:underline">Delete</button>
+      {% endif %}
+    </div>
+    <div class="mt-1 hidden gap-1 group-hover:flex">
+      {% for e in reaction_emojis %}
+      <button type="button" data-emoji="{{ e }}" class="text-xs {% if is_mine %}text-black/60{% else %}text-gray-400{% endif %} hover:scale-125 transition" title="React">{{ e }}</button>
+      {% endfor %}
+    </div>
+    {% endif %}
   </div>
 </div>
 {% endfor %}

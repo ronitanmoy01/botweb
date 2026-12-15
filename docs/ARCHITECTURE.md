@@ -10,7 +10,7 @@
 - pwdlib (Argon2id) and itsdangerous for auth
 - aiosmtplib for async SMTP, background email worker
 - curl-cffi for IMDb scraping (sync, wrapped in `asyncio.to_thread`)
-- pytest with FastAPI `TestClient` (httpx transport), 196 tests (22 social)
+- pytest with FastAPI `TestClient` (httpx transport), 224 tests (26 SSE + 24 social)
 - Dependency management: uv
 
 No Node, React, Django, or separate frontend build.
@@ -25,6 +25,7 @@ app/
     database.py               Async engine, SessionLocal, get_session dependency, Base
     templating.py             Jinja2 instance, filters, globals, meta_description helper
     security.py               Argon2 hasher, password_problem, login lockout, CSRF
+    events.py                 EventDispatcher protocol, InMemoryDispatcher, publish_event(), format_sse(), prune_events()
   models/
     user.py                   User, Role enum, ADMIN_ROLES constant
     catalog.py                Movie, Series, Season, Episode, Genre, Category, Language, Country, Review, Comment, Favorite, Watchlist
@@ -38,6 +39,7 @@ app/
     site_settings.py          SiteSetting
     friends.py                FriendRequest, Friendship, UserBlock
     messaging.py              Conversation, ConversationMember, Message, MessageDeletion, Notification, UserReport
+    messages.py               MessageReaction, MessageEvent (outbox + SSE event-ID namespace)
   services/
     admin_log.py              log_action(session, actor, action, target, detail)
     analytics.py              is_bot(), record_view()
@@ -54,10 +56,9 @@ app/
     vault.py                  Vault link query helpers
     social_permissions.py     can_view_member(), is_blocked(), can_message(), privacy_of()
     friends.py                send_request(), accept_request(), reject_request(), cancel_request(), remove_friend(), status_between()
-    messaging.py              get_or_create_conversation(), send_message(), load_history(), mark_read(), mute/unmute(), delete_for_me(), search_messages()
+    messaging.py              get_or_create_conversation(), send_message(), load_history(), mark_read(), mute/unmute(), delete_for_me(), search_messages(), edit_message(), delete_message(), toggle_reaction(), message_payload()
     notifications.py          create_notification(), unread_count(), mark_read(), mark_all_read()
-    presence.py               In-process presence registry + DB last_seen persistence
-    chat_events.py            Pydantic event schemas + build_event() envelope
+    presence.py               In-process presence registry + DB last_seen persistence + is_online_live() (90s TTL)
     reports.py                create/review/dismiss report, audit via admin_log
   dependencies/
     auth.py                   get_current_user(), require_roles(), get_csrf_token(), check_csrf()
@@ -85,7 +86,8 @@ app/
       messages.py             GET/POST /messages/, /messages/{user_id}/
       social_settings.py      GET/POST /settings/privacy/
       notifications.py        GET/POST /notifications/
-      chat.py                 WebSocket /ws/chat/
+      events.py               GET /api/events/stream (SSE, one per tab)
+      api_messages.py         POST /api/messages/* (JSON mutations + CSRF)
     admin/
       dashboard.py            GET /admin-panel/ (stats dashboard)
       settings.py             GET/POST /admin-panel/settings/ (unified system settings)
@@ -120,9 +122,9 @@ templates/
   emails/                     verification.html, invitation.html, password_reset.html, test_email.html
 static/
   css/app.css                 Minimal overrides (Tailwind CDN does the rest)
-  js/                         chat.js (WebSocket client), presence.js
-migrations/                   Alembic (async env, metadata = Base.metadata), 20 revisions
-tests/                        conftest.py (temp DB, test client), test_*.py (196 tests: 24 files, 22 social)
+  js/                         chat.js (EventSource + fetch client)
+migrations/                   Alembic (async env, metadata = Base.metadata), 21 revisions
+tests/                        conftest.py (temp DB, test client), test_*.py (224 tests: 23 files, 26 SSE)
 docs/                         This file, PRD.md, DATABASE_SCHEMA.md, DESIGN_SYSTEM.md, IMPLEMENTATION_PLAN.md, TESTING.md
 ```
 
@@ -265,7 +267,7 @@ Friends, member discovery, one-to-one private messaging, notifications, presence
 - Cursor-paginated history, full-text search over your own conversations, per-conversation mute, and delete-for-me (hides a message from your view only).
 - A **Message** button appears on `/members/` and `/member/{username}/` whenever `can_message` allows it, independently of friendship status.
 
-**Real-time chat (WebSocket)** — see the protocol below.
+**Real-time chat (SSE + HTTP REST)** — see the protocol below.
 
 **Notifications**
 - Types: `friend_request_received`, `friend_request_accepted`, `new_message`. In-app only (no email/push).
@@ -284,12 +286,12 @@ Friends, member discovery, one-to-one private messaging, notifications, presence
 ### Services (`app/services/`)
 
 - **friends.py**: `send_request`, `accept_request`, `reject_request`, `cancel_request`, `remove_friend`, `block_user`, `unblock_user`, `status_between`
-- **messaging.py**: `get_or_create_conversation`, `send_message` (idempotent), `load_history` (cursor pagination), `mark_read`, `conversation_unread`, `inbox`, `search_messages`, `delete_for_me`, `set_muted`
+- **messaging.py**: `get_or_create_conversation`, `send_message` (idempotent, persist-before-notify), `load_history` (cursor pagination), `mark_read`, `conversation_unread`, `inbox`, `search_messages`, `edit_message`, `delete_message`, `toggle_reaction`, `set_muted`, `message_payload`
 - **social_permissions.py**: `can_view_member`, `is_blocked`, `are_friends`, `can_message` (block → active → privacy, in that order)
-- **presence.py**: `set_online`, `set_offline`, `last_seen`, `is_online_in_db`
+- **presence.py**: `set_online`, `set_offline`, `last_seen`, `is_online_in_db`, `is_online_live` (TTL)
 - **notifications.py**: `create_notification`, `unread_count`, `list_notifications`, `mark_read`, `mark_all_read`
 - **reports.py**: `create_report`, `create_user_report`, `list_pending`, `review`, `review_user_report`
-- **chat_events.py**: Pydantic schemas for every WebSocket event + envelope builder
+- **core/events.py**: `EventDispatcher` protocol, `InMemoryDispatcher`, `publish_event`, `format_sse`
 
 ### HTTP routes (`app/routers/community/`)
 
@@ -298,59 +300,58 @@ Friends, member discovery, one-to-one private messaging, notifications, presence
 - **messages.py**: `GET /messages/` inbox, `GET /messages/{user_id}/` conversation, `GET /messages/search/`, `POST /report/user/` + POST actions (send/read/mute/delete)
 - **social_settings.py**: `GET/POST /settings/privacy/`
 - **notifications.py**: `GET /notifications/`, mark-read, mark-all-read
-- **chat.py**: `GET /ws/chat/` WebSocket endpoint
+- **events.py**: `GET /api/events/stream` Server-Sent Events stream (one per tab, all events for the user)
+- **api_messages.py**: `POST /api/messages/{send,edit,delete,reactions,typing,read,presence,sync}` JSON mutations
 - **public_profile.py**: `GET /member/{username}/` enriched with `friendship_status` and `message_allowed`
 - **admin/social_moderation.py**: `GET /admin-panel/social/reports/` message + user report queues
 
-### WebSocket protocol (`/ws/chat/`)
+### Real-time protocol (SSE + HTTP)
 
-Authenticated by the session cookie — no token exchange. `app/dependencies/websocket_auth.py` reads `scope["session"]["user_id"]` and verifies the user is active; `app/core/websocket.py` holds the in-process `ConnectionManager` (user_id → list of sockets).
+**One authenticated stream per browser tab** carries every event for the signed-in user: `GET /api/events/stream`, `text/event-stream`, authenticated by the normal session cookie — no token ever appears in a URL. All client→server actions are JSON `POST`s to `/api/messages/*` with the CSRF token in the body (EventSource cannot set headers).
 
-**Envelope** — every frame, both directions:
-```json
-{ "type": "message.new", "event_id": "<uuid hex>", "timestamp": "<ISO-8601 UTC>", "data": { } }
-```
-`event_id` lets a client de-duplicate; `timestamp` is not stored (DB columns are naive UTC).
+**Event IDs and replay.** `MessageEvent` (`app/models/messages.py`) is both a transactional outbox and the single SSE `id:` namespace: one row per recipient per durable event, written in the same transaction as the domain change (`publish_event` in `app/core/events.py`). On reconnect the browser sends `Last-Event-ID` and the stream replays `id > last_event_id AND recipient_id = me` in ascending order before switching to live delivery. `dedupe_key` (unique) makes a retried or racing publish a no-op. Events are pruned after `EVENT_RETENTION_DAYS = 7` by a background task started with the app (hourly, independent of SMTP); an older cursor falls back to `POST /api/messages/sync`.
 
-**Handshake**: session user must exist and be active (else `close(1008)`); `Origin`'s `(scheme, netloc)` must match `app_base_url` (else refused); on accept, register socket, set presence online, send `connection.ready {user_id}`; heartbeat pings every 30s.
+**Durable events** (get an `id:`, are replayed): `message.new`, `message.ack`, `message.delivered`, `message.edit`, `message.deleted`, `message.reaction`, `message.read`. **Ephemeral** (no `id:`, never replayed, never persisted): `message.typing`, `presence.change`.
 
-**Inbound** (validated against `chat_events.InboundEvent` before any DB access; payload bounded to 20 000 chars):
+**Framing** (`format_sse`): optional `id:`, then `event:`, then `data: <json>`. Heartbeat is the SSE comment `: ping` every 15s (`HEARTBEAT_SECONDS`), which is what keeps proxies from timing the stream out. Response headers: `Cache-Control: no-cache`, `X-Accel-Buffering: no`, `Connection: keep-alive`. Anonymous callers get `401` before any streaming starts.
 
-| type | data | effect |
+**No DB session is held for the stream's lifetime** — replay opens and closes one, then the stream reads from the dispatcher queue. Delivery is in-process (`InMemoryDispatcher`, one bounded queue per live connection, so every open tab gets every event); `EventDispatcher` is the seam a Redis Pub/Sub implementation slots into later without touching the router or the client.
+
+**HTTP mutation routes** (`app/routers/community/api_messages.py`) — every one re-checks membership and `can_message` (block → active → privacy) before writing:
+
+| Route | Body | Effect |
 |---|---|---|
-| `heartbeat.ping` | `{}` | reply `heartbeat.pong` |
-| `message.send` | `conversation_id`, `content` (1–4000), `client_msg_id`? | persist then broadcast |
-| `message.read` | `conversation_id`, `message_id` | advance read cursor, notify sender |
-| `typing.start` | `conversation_id` | forward to other participant (throttled) |
-| `typing.stop` | `conversation_id` | forward, never throttled |
+| `POST /api/messages/send` | `conversation_id`, `content`, `client_msg_id?`, `reply_to_message_id?` | persist (idempotent on `client_msg_id`), publish `message.new` to recipient + `message.ack` to sender |
+| `POST /api/messages/edit` | `message_id`, `content` | author only, any time while not deleted |
+| `POST /api/messages/delete` | `message_id`, `scope` (`me`/`everyone`) | `me` → `MessageDeletion`; `everyone` → `deleted_for_all_at` (author only) |
+| `POST /api/messages/reactions` | `message_id`, `emoji`, `action` (`add`/`remove`) | allowlisted emoji (`REACTION_EMOJIS`) |
+| `POST /api/messages/typing` | `conversation_id`, `typing` | throttled 2s, ephemeral |
+| `POST /api/messages/read` | `conversation_id`, `message_id` | advance cursor, publish `message.read` to sender |
+| `POST /api/messages/presence` | — | refresh `last_seen_at` (throttled) |
+| `POST /api/messages/sync` | `conversation_id`, `before?` | JSON history for reconnect catch-up |
 
-**`message.send` ordering — persist before broadcast**: confirm sender is a conversation member → re-check `can_message` (block/active/privacy re-evaluated on every send) → persist via `messaging.send_message` (idempotent on `client_msg_id`) → broadcast `message.new` to the other participant → if any socket accepted and `delivered_at` unset, stamp it and send `message.delivered` → always send `message.ack` with the persisted `message_id` and the client's `client_msg_id`. A message is durable even if the recipient is offline.
+Rate limits: typing 2s per user; sends capped at 30 per 60s per user. Typing and presence are never written to Postgres (only the presence transition and the throttled `last_seen_at`).
 
-**Outbound**: `connection.ready`, `heartbeat.ping/pong`, `message.new`, `message.ack`, `message.delivered`, `message.read`, `typing.start/stop`, `error`.
+**Presence.** Online iff the user has a live dispatcher connection **or** `last_seen_at` is within `PRESENCE_GRACE_SECONDS = 90` (`presence.is_online_live`). A crashed process therefore cannot leave a user "online" forever — the old `is_online` flag alone did.
 
-**Typing throttle**: one forwarded `typing.start` per user+conversation per 2s (`TYPING_THROTTLE_SECONDS`); `typing.stop` always passes so the indicator cannot stick.
-
-**Disconnect**: cancel heartbeat, drop socket, clear typing state, and — only if it was the user's last connection — write presence offline and close the session (exception-safe so a failed write cannot leak the session).
-
-**Client** (`static/js/chat.js`, loaded from `templates/base.html`): auto-connects on `/messages/` pages, reconnects with exponential backoff (1s → 30s) plus jitter, intercepts the composer (socket when open, HTTP POST fallback otherwise), and appends received `message.new` frames to `#messages-container`.
+**Client** (`static/js/chat.js`, loaded from `templates/base.html`): native `EventSource('/api/events/stream')` — the browser owns reconnect and `Last-Event-ID`, so replay is automatic. De-duplicates by event id and by rendered `data-message-id`; all mutations use `fetch()` with the CSRF token from `<meta name="csrf-token">`; each tab keeps its own stream, so every tab receives every event directly; on reconnect it calls `POST /api/messages/sync`; `401` shows a session-expired banner; browser notifications fire on `notification.new` when the tab is hidden. **No WebSocket API is used anywhere.**
 
 ### Social security
 
-- **Auth**: HTTP routes use `get_current_user`; every social POST calls `check_csrf` (no exempt endpoint). WebSocket reads `scope["session"]["user_id"]` — the cookie is signed with the same secret, no separate token. No client identity is trusted; the server always uses the session user, never a frame's asserted `user_id`.
-- **Authorization re-evaluated on every action**: `can_message` (block → active → privacy) on each send, conversation membership on each socket event, block checks before opening history, admin review gated by `require_roles`.
+- **Auth**: HTTP routes use `get_current_user`; every social POST calls `check_csrf` (no exempt endpoint). The SSE stream is authenticated by the session cookie alone, exactly like any same-site GET; no token is ever placed in a URL. No client identity is trusted; the server always uses the session user, never a body's asserted `user_id`.
+- **Authorization re-evaluated on every action**: `can_message` (block → active → privacy) on each send and each typing event, conversation membership before every read/sync, block checks before opening history, admin review gated by `require_roles`.
 - **Block overrides everything**: blocks messaging, friend requests, typing events, and presence visibility. History rows are retained for the other participant and moderators.
-- **Message privacy**: delete-for-me writes a `MessageDeletion` row (other copy untouched). Reported content renders only in the admin queue (restricted access, audited). Reasons capped at 500 chars, content at 4000, frames at 20 000.
+- **Message privacy**: delete-for-me writes a `MessageDeletion` row (other copy untouched); delete-for-everyone blanks the content for both and publishes the change. Reported content renders only in the admin queue (restricted access, audited). Reasons capped at 500 chars, content at 4000.
 - **Audit**: `log_action()` queues a row and does not commit — every caller commits after; `reports.review`/`review_user_report` queue then commit (`message_report.review`, `user_report.review`).
-- **XSS**: Jinja autoescape on; the WebSocket client inserts message content via `textContent`, never `innerHTML` on raw input.
+- **XSS**: Jinja autoescape on; the SSE client escapes before inserting (`escapeHtml` on `textContent`) and uses `textContent` for edits.
 - **Datetime convention**: DB columns are `TIMESTAMP WITHOUT TIME ZONE`; every social service writes naive UTC via `_utcnow()` (`datetime.now(timezone.utc).replace(tzinfo=None)`). Writing an aware datetime 500s against Postgres — this broke `POST /friends/accept/` once. New social code must use `_utcnow()`; never introduce `datetime.utcnow()` or tz-aware values.
 
 ### Social known limits
 
-- Single-worker only: the in-process `ConnectionManager` splits sockets across workers; multi-worker broadcasting needs Redis Pub/Sub (not implemented).
-- No push notifications, no group conversations, no message editing, no file attachments, no emoji picker.
-- Typing, presence, and read-receipt events are tracked server-side but have limited UI (badges only).
+- Single-process only: the in-process dispatcher splits live connections across workers; multi-process fan-out needs a Redis Pub/Sub `EventDispatcher` (the interface exists, the implementation does not). The `MessageEvent` log already gives it the cross-process log it would need.
+- No push notifications (browser notifications only fire while a tab is open), no group conversations, no file attachments.
 - No abuse throttling on report creation.
-- Presence and typing state are lost on process restart by design.
+- Presence and typing state are lost on process restart by design; presence self-heals from the 90s heartbeat grace.
 
 ## Avatar System
 
@@ -408,7 +409,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 - **DB isolation:** Each test gets a temp SQLite file, schema created via `Base.metadata.create_all()`, cleaned up after
 - **Test client:** FastAPI `TestClient` (httpx transport), `with TestClient(app) as client:`
 - **Factories:** Seed helpers in conftest (`_seed_user()`, `_seed_movie()`, etc.)
-- **Coverage:** 196 tests (22 social), ~85% line coverage (run `pytest --cov=app`)
+- **Coverage:** 224 tests (26 SSE), ~85% line coverage (run `pytest --cov=app`)
 - **Test categories:**
   - `test_foundation.py`: healthz, homepage, 404
   - `test_auth.py`: login, register, logout, CSRF, password reset, email verification, settings save
@@ -430,7 +431,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 - **Database:** PostgreSQL 14+ (Neon, Supabase, AWS RDS)
 - **Migrations:** `alembic upgrade head` on every deploy
 - **Static files:** Mount `/static` and `/uploads` via Starlette, or serve via CDN (Cloudflare, S3+CloudFront)
-- **Email worker + WebSocket chat:** Both run in-process. **Run one app process** for single-server deployments. Multi-worker setups require Redis Pub/Sub for chat broadcasting and `SELECT … FOR UPDATE SKIP LOCKED` for email claiming.
+- **Email worker + SSE dispatcher:** Both run in-process. **Run one app process** for single-server deployments. Multi-worker setups require a Redis Pub/Sub `EventDispatcher` (the seam already exists) and `SELECT … FOR UPDATE SKIP LOCKED` for email claiming. The reverse proxy must disable buffering for `text/event-stream` (`proxy_buffering off`, `proxy_http_version 1.1`, long `proxy_read_timeout`).
 - **Secret key:** Generate via `python -c "import secrets; print(secrets.token_urlsafe(32))"`, set `MOVIEHUB_SECRET_KEY`
 - **HTTPS:** Reverse proxy (Caddy, Nginx) handles TLS, app sets `https_only=True` in production
 - **Health check:** `/healthz` endpoint for orchestrator liveness probe
@@ -441,7 +442,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 - **No Node/React:** Jinja2 SSR keeps the stack simple, HTMX provides interactivity without a build step
 - **CDN for Tailwind/HTMX:** Development convenience; production should inline or vendor them with SRI hashes
 - **Sync IMDb scraper:** curl-cffi is sync-only, wrapped in `asyncio.to_thread()` to avoid blocking
-- **No WebSocket:** Future feature for real-time notifications; SSE or polling for now
+- **SSE + HTTP REST for real-time:** Native `EventSource` over one stream per session; no WebSocket runtime, no Ably, no Socket.IO. Reconnect uses `Last-Event-ID` replay from the `MessageEvent` outbox.
 - **No Redis:** Caching deferred until traffic justifies it; in-memory login lockout is ephemeral
 - **Email password in DB:** Stored plaintext in `site_settings` (admin-only table); encrypting it adds complexity without meaningful security gain (admin can read .env too)
 - **Session-based auth:** Simpler than JWT for server-rendered HTML; no token refresh complexity

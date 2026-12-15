@@ -4,6 +4,7 @@
 <section class="mx-auto max-w-4xl px-4 py-8" id="chat-root"
          data-conversation-id="{{ conversation.id }}"
          data-other-id="{{ other.id }}"
+         data-other-user-name="{{ other.display_name or other.email.split('@')[0] }}"
          data-current-user-id="{{ current_user.id }}"
          data-timezone="{{ local_tz_name }}">
   <div class="mb-6 flex items-center justify-between gap-4">
@@ -11,7 +12,9 @@
       <a href="/messages/" class="text-accent hover:underline">← Messages</a>
       <img src="{{ avatar_url(other) }}" alt="{{ other.display_name or other.email.split('@')[0] }}" class="h-10 w-10 rounded-full object-cover" referrerpolicy="no-referrer" onerror="this.src='{{ fallback_avatar_url(other) }}'">
       <div>
-        <h1 class="text-2xl font-bold">{{ other.display_name or other.email.split('@')[0] }}</h1>
+        <h1 class="text-2xl font-bold">{{ other.display_name or other.email.split('@')[0] }}
+          <span class="ml-2 inline-block h-2.5 w-2.5 rounded-full align-middle" data-presence-dot title="{% if other_online %}Online{% else %}Offline{% endif %}" style="background:{% if other_online %}#22c55e{% else %}#6b7280{% endif %}"></span>
+        </h1>
         <p class="text-sm text-gray-400">{{ other.role.value }}</p>
       </div>
     </div>
@@ -29,6 +32,11 @@
   </div>
 
   <p id="typing-indicator" class="mb-2 hidden min-h-[1.25rem] px-1 text-xs text-gray-400" role="status" aria-live="polite"></p>
+
+  <div id="reply-box" class="mb-2 hidden rounded bg-white/5 px-3 py-2 text-xs text-gray-300" data-reply-to="">
+    <span data-reply-preview></span>
+    <button type="button" class="ml-2 text-gray-500 hover:text-gray-300" onclick="document.getElementById('reply-box').style.display='none'; delete document.getElementById('reply-box').dataset.replyTo;">✕</button>
+  </div>
 
   <form method="post" action="/messages/{{ other.id }}/send/" class="flex gap-2" id="composer">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
