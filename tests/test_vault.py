@@ -17,7 +17,7 @@ from sqlalchemy import select
 from app.core.database import SessionLocal
 from app.core.security import hash_password
 from app.main import app
-from app.models.catalog import Movie, MovieStatus, Series
+from app.models.catalog import Movie, MovieStatus, Review, Series
 from app.models.user import Role, User
 from app.models.vault import VaultLink, VaultStatus
 
@@ -725,3 +725,192 @@ def test_display_name_can_be_edited(client):
 
     assert asyncio.run(name()) == "New Name"
     assert "New Name" in client.get("/profile/").text
+
+
+# --- admin edit form keeps published_at naive (Postgres rejects aware values) ---
+
+def _published_at(model, slug: str):
+    async def run():
+        async with SessionLocal() as session:
+            return (await session.scalar(select(model).where(model.slug == slug))).published_at
+
+    return asyncio.run(run())
+
+
+def test_admin_publishing_a_movie_stores_naive_published_at(client):
+    """Postgres rejects an aware datetime in a TIMESTAMP WITHOUT TIME ZONE column,
+    so the whole save used to 500 and the movie never published."""
+    _seed(f"editor@{_HOST}", role=Role.ADMIN)
+    _login(client, f"editor@{_HOST}")
+
+    page = client.get("/admin-panel/movies/new/")
+    created = client.post(
+        "/admin-panel/movies/new/",
+        data={"csrf_token": _csrf(page.text), "title": "Naive Movie", "release_year": "1999", "status": "draft"},
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+
+    edit = client.get(created.headers["location"])
+    saved = client.post(
+        created.headers["location"],
+        data={"csrf_token": _csrf(edit.text), "title": "Naive Movie", "release_year": "1999", "status": "published"},
+        follow_redirects=False,
+    )
+    assert saved.status_code == 303, "publishing must not 500 on the datetime write"
+
+    movie = _movie_by_title("Naive Movie")
+    assert movie.status == MovieStatus.PUBLISHED
+    assert _published_at(Movie, movie.slug).tzinfo is None
+
+
+def test_admin_publishing_a_series_stores_naive_published_at(client):
+    _seed(f"serieseditor@{_HOST}", role=Role.ADMIN)
+    _login(client, f"serieseditor@{_HOST}")
+
+    page = client.get("/admin-panel/series/new/")
+    created = client.post(
+        "/admin-panel/series/new/",
+        data={"csrf_token": _csrf(page.text), "title": "Naive Series", "status": "draft"},
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+
+    edit = client.get(created.headers["location"])
+    saved = client.post(
+        created.headers["location"],
+        data={"csrf_token": _csrf(edit.text), "title": "Naive Series", "status": "published"},
+        follow_redirects=False,
+    )
+    assert saved.status_code == 303, "publishing must not 500 on the datetime write"
+
+    async def run():
+        async with SessionLocal() as session:
+            return await session.scalar(select(Series).where(Series.title == "Naive Series"))
+
+    series = asyncio.run(run())
+    assert series.status == MovieStatus.PUBLISHED
+    assert _published_at(Series, series.slug).tzinfo is None
+
+
+# --- approving a contribution publishes the title it created ---
+
+def _approve_contribution(client: TestClient, title: str) -> None:
+    """Approve the pending Contribution row for this title from the admin page."""
+    from app.models.community import Contribution, ContributionStatus
+
+    async def find() -> uuid.UUID:
+        async with SessionLocal() as session:
+            row = await session.scalar(
+                select(Contribution).where(
+                    Contribution.title == title, Contribution.status == ContributionStatus.PENDING
+                )
+            )
+            return row.id
+
+    page = client.get("/admin-panel/contributions/")
+    client.post(
+        f"/admin-panel/contributions/{asyncio.run(find())}/approve/",
+        data={"csrf_token": _csrf(page.text)},
+        follow_redirects=False,
+    )
+
+
+def test_contribution_approval_publishes_the_movie(client):
+    _seed(f"pubmember@{_HOST}")
+    _seed(f"pubadmin@{_HOST}", role=Role.ADMIN)
+
+    _login(client, f"pubmember@{_HOST}")
+    _contribute(client)
+    assert _movie_by_title(_SCRAPED["title"]).status == MovieStatus.DRAFT
+
+    _login(client, f"pubadmin@{_HOST}")
+    _approve_contribution(client, _SCRAPED["title"])
+
+    movie = _movie_by_title(_SCRAPED["title"])
+    assert movie.status == MovieStatus.PUBLISHED
+    assert movie.published_at is not None and movie.published_at.tzinfo is None
+    # The links came with the submission, so the page is actually usable now.
+    assert all(link.status == VaultStatus.APPROVED for link in _links_for(movie.id))
+
+
+def test_contribution_approval_publishes_the_series(client):
+    _seed(f"pubsermember@{_HOST}")
+    _seed(f"pubseradmin@{_HOST}", role=Role.ADMIN)
+
+    _login(client, f"pubsermember@{_HOST}")
+    _contribute(client, kind="series")
+
+    async def series_row():
+        async with SessionLocal() as session:
+            return await session.scalar(select(Series).where(Series.title == _SCRAPED["title"]))
+
+    assert asyncio.run(series_row()).status == MovieStatus.DRAFT
+
+    _login(client, f"pubseradmin@{_HOST}")
+    _approve_contribution(client, _SCRAPED["title"])
+
+    series = asyncio.run(series_row())
+    assert series.status == MovieStatus.PUBLISHED
+    assert series.published_at is not None and series.published_at.tzinfo is None
+    assert all(link.status == VaultStatus.APPROVED for link in _links_for(series.id))
+
+
+def _publish_series(title: str, slug: str, *, with_links: int = 0, adder: uuid.UUID | None = None) -> Series:
+    async def run() -> Series:
+        async with SessionLocal() as session:
+            series = Series(title=title, slug=slug, status=MovieStatus.PUBLISHED)
+            session.add(series)
+            await session.flush()
+            for url in (f"https://s{i}.example/watch" for i in range(with_links)):
+                session.add(
+                    VaultLink(
+                        series_id=series.id, url=url, label="Link", kind="file",
+                        added_by=adder, status=VaultStatus.APPROVED,
+                    )
+                )
+            await session.commit()
+            return series
+
+    return asyncio.run(run())
+
+
+def test_series_page_shows_vault_links_like_a_movie_page(client):
+    """The series page renders the vault in the detail column, before ratings."""
+    adder = _seed(f"seriesadder@{_HOST}")
+    _publish_series("Vault Series", "vault-series", with_links=2, adder=adder)
+
+    html = client.get("/series/vault-series/").text
+    assert "Secure Vault" in html
+    assert "@seriesadder" in html
+    assert html.index("Secure Vault") < html.index("Rate this series"), "vault must precede ratings"
+
+
+def test_series_page_hides_vault_with_fewer_than_two_approved_links(client):
+    _publish_series("Sparse Series", "sparse-series", with_links=1, adder=_seed(f"ssparse@{_HOST}"))
+    assert "Secure Vault" not in client.get("/series/sparse-series/").text
+
+
+def test_series_page_shows_community_rating_button_and_modal(client):
+    """Series must show the same 🍿 community rating as movies, with a working modal."""
+    rater = _seed(f"rater@{_HOST}")
+    series = _publish_series("Rated Series", "rated-series", with_links=2, adder=rater)
+
+    async def add_review() -> None:
+        async with SessionLocal() as session:
+            session.add(Review(
+                user_id=rater, series_id=series.id, rating=80,
+                title="Good", content="Liked it", is_approved=True,
+            ))
+            await session.commit()
+
+    asyncio.run(add_review())
+
+    html = client.get("/series/rated-series/").text
+    assert "🍿" in html, "the community rating chip must render on the series page"
+    assert ">80<" in html
+    assert 'id="rating-modal"' in html, "the rating modal the chip opens must exist"
+
+    _login(client, f"rater@{_HOST}")
+    signed_in = client.get("/series/rated-series/").text
+    assert '/series/rated-series/rate/' in signed_in

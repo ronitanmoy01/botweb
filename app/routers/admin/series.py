@@ -20,6 +20,11 @@ from app.services.validation import clean_status, safe_url, valid_uuids
 router = APIRouter(include_in_schema=False, prefix="/admin-panel/series")
 
 
+def _utcnow() -> datetime:
+    # DB columns are TIMESTAMP WITHOUT TIME ZONE; Postgres rejects aware values.
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 async def _options(session: AsyncSession) -> dict:
     return {
         "all_genres": (await session.scalars(select(Genre).order_by(Genre.name))).all(),
@@ -147,7 +152,7 @@ async def series_create(
         status=status,
         is_featured=is_featured,
         is_exclusive=is_exclusive,
-        published_at=datetime.now(timezone.utc) if status == MovieStatus.PUBLISHED else None,
+        published_at=_utcnow() if status == MovieStatus.PUBLISHED else None,
     )
     await _set_taxonomies(session, series, genre_ids, category_ids, language_ids, country_ids)
     session.add(series)
@@ -249,7 +254,7 @@ async def series_update(
     if new_backdrop:
         series.backdrop_path = new_backdrop
     if status == MovieStatus.PUBLISHED and not was_published:
-        series.published_at = datetime.now(timezone.utc)
+        series.published_at = _utcnow()
     await _set_taxonomies(session, series, genre_ids, category_ids, language_ids, country_ids)
     await session.commit()
     request.session["flash_message"] = "Series updated successfully"

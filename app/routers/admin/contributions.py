@@ -5,6 +5,7 @@ when a human has looked at it, and the reward is granted exactly once via the
 points ledger's idempotency key so a retried approve cannot double-credit.
 """
 
+import json
 import uuid
 from datetime import datetime, timezone
 
@@ -17,9 +18,11 @@ from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.templating import templates
 from app.dependencies.auth import check_csrf, get_csrf_token, require_roles
+from app.models.catalog import Movie, MovieStatus, Series
 from app.models.community import Contribution, ContributionStatus, PointsReason
 from app.models.user import Role, User
-from app.services import points, site_settings
+from app.models.vault import VaultLink, VaultStatus
+from app.services import points, site_settings, vault
 from app.services.admin_log import log_action
 
 router = APIRouter(include_in_schema=False, prefix="/admin-panel/contributions")
@@ -28,6 +31,48 @@ _URL = "/admin-panel/contributions/"
 
 def _now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+async def _publish_title(session: AsyncSession, contribution: Contribution, admin: User) -> None:
+    """Publish the movie/series this contribution created and approve its links.
+
+    The payload exists only for rows the /contribute/ flow created (hand-written
+    contributions have none), and the title stays a draft until a human approves.
+    """
+    try:
+        payload = json.loads(contribution.payload or "{}")
+        movie_id, series_id = payload.get("movie_id"), payload.get("series_id")
+        if movie_id:
+            item = await session.get(Movie, uuid.UUID(movie_id))
+        elif series_id:
+            item = await session.get(Series, uuid.UUID(series_id))
+        else:
+            return
+    except (ValueError, TypeError, AttributeError):
+        # Legacy or hand-written rows have no usable payload; nothing to publish.
+        return
+    if item is None:
+        return
+
+    if item.status == MovieStatus.DRAFT:
+        item.status = MovieStatus.PUBLISHED
+        item.published_at = _now()
+
+    # The links came in with the title, so approving the title approves them too;
+    # otherwise the page stays behind the vault gate with nothing to reveal.
+    column = VaultLink.series_id if series_id else VaultLink.movie_id
+    pending = (
+        await session.scalars(select(VaultLink).where(column == item.id, VaultLink.status == VaultStatus.PENDING))
+    ).all()
+    if not pending:
+        return
+    reward = int(
+        await site_settings.get_value(
+            session, site_settings.POINTS_PER_VAULT_LINK, str(get_settings().points_per_vault_link)
+        )
+    )
+    for link in pending:
+        await vault.approve_link(session, admin, link, reward)
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -90,6 +135,10 @@ async def approve_contribution(
     contribution.reviewed_by = admin.id
     contribution.reviewed_at = _now()
     contribution.points_reward = reward if credited else 0
+
+    # Approving a member's submission is what publishes it; nothing else does.
+    await _publish_title(session, contribution, admin)
+
     log_action(session, admin, "contribution.approved", target=contribution.title[:255], detail=f"+{reward} pts" if credited else "no reward")
     await session.commit()
     request.session["flash_message"] = f"Approved “{contribution.title}”" + (f" — {reward} points awarded." if credited else ".")
