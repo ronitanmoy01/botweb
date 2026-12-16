@@ -43,7 +43,9 @@ async def members_list(
             # Independent of friendship: block, self, and the recipient's privacy
             # setting decide whether a Message button is shown.
             message_allowed = await social_permissions.can_message(session, user, member)
-        is_online = await presence.is_online_live(session, member.id)
+        # The viewer is live right now (they just made this request), so their own
+        # dot is green even before the new page's SSE stream reconnects.
+        is_online = (user is not None and member.id == user.id) or await presence.is_online_live(session, member.id)
         if online and not is_online:
             continue
         members.append({

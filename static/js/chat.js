@@ -148,26 +148,50 @@
     return div.innerHTML;
   }
 
-  function scrollToLatest() {
-    const container = document.getElementById('messages-container');
-    if (container) container.scrollTop = container.scrollHeight;
-  }
-
   let stickToBottom = true;
+  let pinning = false;
+
+  // The thread opens on the newest message. Tailwind (CDN) applies max-h/overflow
+  // only after this script runs, so at first paint the box is not scrollable and
+  // a single scrollTop assignment is a no-op. Re-pin until the height settles.
+  function pinToBottom() {
+    const container = document.getElementById('messages-container');
+    if (!container) return;
+    pinning = true;
+    container.scrollTop = container.scrollHeight;
+    pinning = false;
+  }
 
   function setupScrollBehaviour() {
     const container = document.getElementById('messages-container');
     if (!container) return;
     container.addEventListener('scroll', () => {
+      if (pinning) return;
       const distance = container.scrollHeight - container.scrollTop - container.clientHeight;
       stickToBottom = distance < 40;
     });
-    if (typeof ResizeObserver !== 'undefined') {
-      new ResizeObserver(() => { if (stickToBottom) container.scrollTop = container.scrollHeight; }).observe(container);
+
+    const settle = () => { if (stickToBottom) pinToBottom(); };
+
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(settle).observe(container);
+    // New rows (live message, older page) change scrollHeight without resizing
+    // the box, so the observer above alone would miss them.
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(settle).observe(container, { childList: true, subtree: true });
     }
-    window.addEventListener('load', scrollToLatest);
-    requestAnimationFrame(scrollToLatest);
-    scrollToLatest();
+    window.addEventListener('load', settle);
+
+    // Catch layout that lands after 'load' (CDN Tailwind, fonts, images):
+    // re-pin each frame until the height has been stable for 10 frames or 3s pass.
+    let lastHeight = -1;
+    let stable = 0;
+    const start = performance.now();
+    (function tick() {
+      const height = container.scrollHeight;
+      settle();
+      if (height === lastHeight) stable += 1; else { stable = 0; lastHeight = height; }
+      if (stable < 10 && performance.now() - start < 3000) requestAnimationFrame(tick);
+    })();
   }
 
   // ---- older messages (cursor paging through /messages/{id}/history/) ----
@@ -240,7 +264,10 @@
 
     noMoreHistory = container.querySelectorAll('[data-message-id]').length < HISTORY_PAGE_SIZE;
     container.addEventListener('scroll', maybeLoadOlder);
-    requestAnimationFrame(maybeLoadOlder);
+    // No boot-time fill: opening a thread must show the LATEST at the bottom.
+    // Older pages load only when the user scrolls up, which keeps the
+    // ResizeObserver able to settle the initial scroll at the bottom even
+    // when Tailwind applies max-h-[60vh] after this script runs.
   }
 
   function statusLabel(messageId, base) {
@@ -494,12 +521,20 @@
   }
 
   function onPresenceChange(data) {
-    if (!isConversationPage || data.user_id !== otherId) return;
-    const dot = document.querySelector('[data-presence-dot]');
-    if (dot) {
+    // Presence is per-user, so every dot for that user on any page updates —
+    // members, friends, inbox and the open conversation.
+    const dots = document.querySelectorAll(`[data-presence-dot][data-presence-user-id="${data.user_id}"]`);
+    if (!dots.length) return;
+    dots.forEach(dot => {
       dot.style.background = data.online ? '#22c55e' : '#6b7280';
       dot.title = data.online ? 'Online' : 'Offline';
-    }
+      const row = dot.closest('.flex');
+      const label = row ? row.querySelector('[data-presence-label]') : null;
+      if (label) {
+        label.textContent = data.online ? 'Active now' : 'Offline';
+        label.className = 'ml-1 text-xs ' + (data.online ? 'text-green-400' : 'text-gray-500');
+      }
+    });
   }
 
   function onNotificationNew(data) {
@@ -605,8 +640,10 @@
   };
 
   // ---- boot ----
-  if (window.location.pathname.startsWith('/messages/')) {
-    setTimeout(() => {
+  // The SSE stream is per-user, not per-conversation: open it on every page so
+  // presence and unread badges stay live, not only while the inbox is open.
+  setTimeout(() => {
+    if (window.location.pathname.startsWith('/messages/')) {
       // Seed dedupe from server-rendered messages so sync/replay never duplicates them.
       document.querySelectorAll('#messages-container [data-message-id]').forEach(el => {
         renderedMessageIds.add(el.dataset.messageId);
@@ -614,8 +651,8 @@
       setupScrollBehaviour();
       setupHistoryLoader();
       setupDelegation();
-      connect();
       if (isConversationPage) setupComposer();
-    }, 100);
-  }
+    }
+    connect();
+  }, 100);
 })();

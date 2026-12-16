@@ -57,6 +57,10 @@ async def can_view_member(session: AsyncSession, viewer: User | None, target: Us
         return False
     if viewer is None:
         return True
+    # You always see yourself: is_blocked() reports self as blocked (it is a
+    # "may not interact" check), which hid the viewer's own card from /members/.
+    if viewer.id == target.id:
+        return True
     if await is_blocked(session, viewer.id, target.id):
         return False
     return True

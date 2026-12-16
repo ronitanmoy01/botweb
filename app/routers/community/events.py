@@ -59,6 +59,16 @@ async def _event_stream(user_id: uuid.UUID, last_event_id: int | None) -> AsyncI
                 event = await asyncio.wait_for(queue.get(), timeout=HEARTBEAT_SECONDS)
             except asyncio.TimeoutError:
                 yield heartbeat()
+                # A connected user stays online: touch() is what keeps
+                # last_seen_at inside PRESENCE_GRACE_SECONDS. Without this the
+                # DB row goes stale after 90s and the member list / conversation
+                # header fall back to "offline" while the SSE stream is still
+                # open. Best-effort: a DB hiccup must not kill the stream.
+                try:
+                    async with SessionLocal() as session:
+                        await presence.touch(session, user_id)
+                except Exception:  # noqa: BLE001 - heartbeat must never break the stream
+                    logger.exception("Presence heartbeat failed for %s", user_id)
                 continue
             yield format_sse(event["type"], event["data"], event_id=event.get("id"))
     except asyncio.CancelledError:

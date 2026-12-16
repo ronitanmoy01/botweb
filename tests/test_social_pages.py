@@ -230,3 +230,20 @@ def test_members_directory_online_filter_and_dot(client):
         assert "dir_offline" not in filtered
     finally:
         dispatcher.unsubscribe(online_user.id, queue)
+
+
+def test_members_directory_shows_viewer_own_card(client):
+    """A signed-in member must find themselves in /members/ and /members/?online=1.
+
+    Regression: is_blocked() reports self as blocked, so can_view_member() dropped
+    the viewer's own card and their own account never appeared in the directory.
+    No SSE connection is simulated: the requesting viewer counts as online.
+    """
+    viewer = _seed_user(_addr("dir_self"), "dir_self")
+    _login(client, viewer.email)
+
+    body = client.get("/members/").text
+    assert "dir_self" in body
+
+    filtered = client.get("/members/?online=1").text
+    assert "dir_self" in filtered

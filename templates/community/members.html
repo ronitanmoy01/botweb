@@ -28,7 +28,7 @@
         <img src="{{ avatar_url(item.user) }}" alt="{{ item.user.display_name or item.user.email.split('@')[0] }}" class="h-12 w-12 rounded-full object-cover" referrerpolicy="no-referrer" onerror="this.src='{{ fallback_avatar_url(item.user) }}'">
         <div class="min-w-0 flex-1">
           <a href="/member/{{ item.user.display_name }}/" class="font-semibold text-white hover:text-accent">{{ item.user.display_name or item.user.email.split('@')[0] }}</a>
-          <span class="ml-1 inline-block h-2.5 w-2.5 rounded-full align-middle" data-presence-dot title="{{ 'Online' if item.online else 'Offline' }}" style="background:{{ '#22c55e' if item.online else '#6b7280' }}"></span>
+          <span class="ml-1 inline-block h-2.5 w-2.5 rounded-full align-middle" data-presence-dot title="{{ 'Online' if item.online else 'Offline' }}" style="background:{{ '#22c55e' if item.online else '#6b7280' }}" data-presence-user-id="{{ item.user.id }}"></span>
           {% if item.user.role in ['super_admin', 'admin'] %}
           <span class="ml-1 rounded-full bg-red-500/20 px-2 py-0.5 text-xs text-red-400">Staff</span>
           {% endif %}

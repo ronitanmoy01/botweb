@@ -19,6 +19,7 @@
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2">
           <span class="font-semibold text-white">{{ item.member.display_name or item.member.email.split('@')[0] }}</span>
+          <span class="inline-block h-2.5 w-2.5 rounded-full align-middle" data-presence-dot title="{{ 'Online' if item.online else 'Offline' }}" style="background:{{ '#22c55e' if item.online else '#6b7280' }}" data-presence-user-id="{{ item.member.id }}"></span>
           {% if item.muted %}<span class="text-xs text-gray-500">muted</span>{% endif %}
           {% if item.unread %}<span class="rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-black">{{ item.unread }}</span>{% endif %}
         </div>
@@ -27,7 +28,7 @@
         </div>
       </div>
       <div class="text-xs text-gray-500">
-        {% if item.last_message %}{{ item.last_message.created_at|local_dt }}{% endif %}
+        {% if item.last_message %}{{ item.last_message.created_at|format_dt }}{% endif %}
       </div>
     </a>
     {% endfor %}

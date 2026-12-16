@@ -78,17 +78,36 @@ async def is_online_live(session: AsyncSession, user_id: uuid.UUID) -> bool:
 
 
 async def conversation_partners(session: AsyncSession, user_id: uuid.UUID) -> list[uuid.UUID]:
-    """The other participant of every conversation this user is in."""
+    """Everyone who should see this user's online dot: conversation partners and friends."""
+    from app.models.friends import Friendship
     from app.models.messaging import ConversationMember
 
     conv_ids = select(ConversationMember.conversation_id).where(ConversationMember.user_id == user_id)
-    rows = await session.scalars(
-        select(ConversationMember.user_id).where(
-            ConversationMember.conversation_id.in_(conv_ids),
-            ConversationMember.user_id != user_id,
-        )
+    partners = set(
+        (
+            await session.scalars(
+                select(ConversationMember.user_id).where(
+                    ConversationMember.conversation_id.in_(conv_ids),
+                    ConversationMember.user_id != user_id,
+                )
+            )
+        ).all()
     )
-    return list(rows.all())
+    # Friends see each other's dot on /friends/ and /members/ too.
+    friends = set(
+        (
+            await session.scalars(
+                select(Friendship.user_b_id).where(Friendship.user_a_id == user_id)
+            )
+        ).all()
+    ) | set(
+        (
+            await session.scalars(
+                select(Friendship.user_a_id).where(Friendship.user_b_id == user_id)
+            )
+        ).all()
+    )
+    return list(partners | friends)
 
 
 def broadcast_presence(user_id: uuid.UUID, online: bool, partners: list[uuid.UUID]) -> None:
@@ -96,8 +115,9 @@ def broadcast_presence(user_id: uuid.UUID, online: bool, partners: list[uuid.UUI
 
     This is what flips the conversation-header dot: the client listens for
     ``presence.change`` but nothing emitted it before, so an online user never
-    showed green.
+    showed green. The user's own id is included so their own dot on /members/
+    and /friends/ turns green without a reload.
     """
     payload = {"type": "presence.change", "data": {"user_id": str(user_id), "online": online}}
-    for partner_id in partners:
+    for partner_id in {user_id, *partners}:
         dispatcher.publish(partner_id, payload)

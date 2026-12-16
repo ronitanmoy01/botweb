@@ -17,7 +17,7 @@
         {% for message in results %}
         <div class="rounded-lg border border-white/10 bg-surface p-4">
           <div class="mb-2 flex items-center gap-2 text-sm text-gray-400">
-            <span>{{ message.created_at|local_dt }}</span>
+            <span>{{ message.created_at|format_dt }}</span>
             <span>•</span>
             <a href="/messages/{{ message.sender_id }}/" class="text-accent hover:underline">View conversation</a>
           </div>

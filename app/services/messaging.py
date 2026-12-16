@@ -371,6 +371,8 @@ async def inbox(session: AsyncSession, user_id: uuid.UUID, query: str = "") -> l
             .limit(1)
         )
         unread = await conversation_unread(session, conversation.id, user_id)
+        from app.services import presence
+
         results.append(
             {
                 "conversation": conversation,
@@ -378,6 +380,7 @@ async def inbox(session: AsyncSession, user_id: uuid.UUID, query: str = "") -> l
                 "last_message": last,
                 "unread": int(unread or 0),
                 "muted": member.muted,
+                "online": await presence.is_online_live(session, other.id),
             }
         )
     return results

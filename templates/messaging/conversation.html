@@ -13,7 +13,7 @@
       <img src="{{ avatar_url(other) }}" alt="{{ other.display_name or other.email.split('@')[0] }}" class="h-10 w-10 rounded-full object-cover" referrerpolicy="no-referrer" onerror="this.src='{{ fallback_avatar_url(other) }}'">
       <div>
         <h1 class="text-2xl font-bold">{{ other.display_name or other.email.split('@')[0] }}
-          <span class="ml-2 inline-block h-2.5 w-2.5 rounded-full align-middle" data-presence-dot title="{% if other_online %}Online{% else %}Offline{% endif %}" style="background:{% if other_online %}#22c55e{% else %}#6b7280{% endif %}"></span>
+          <span class="ml-2 inline-block h-2.5 w-2.5 rounded-full align-middle" data-presence-dot title="{% if other_online %}Online{% else %}Offline{% endif %}" style="background:{% if other_online %}#22c55e{% else %}#6b7280{% endif %}" data-presence-user-id="{{ other.id }}"></span>
         </h1>
         <p class="text-sm text-gray-400">{{ other.role.value }}</p>
       </div>
