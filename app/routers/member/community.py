@@ -246,13 +246,15 @@ async def submit_contribution(
     if not imdb_url or not imdb_id:
         errors.append("Enter an IMDb link. Use the form https://www.imdb.com/title/tt1234567/.")
 
-    # Check if this IMDb ID was already submitted by looking for the tt-id in existing IMDb vault links
+    # Check if this IMDb ID was already submitted by looking for the tt-id in existing IMDb vault links.
+    # A rejected link must not block a resubmission, otherwise a turned-down title can never be
+    # submitted again even though the draft behind it is gone.
     if imdb_id:
         model = Series if kind == "series" else Movie
         existing = await session.scalar(
             select(model.id)
             .join(VaultLink, (VaultLink.movie_id == model.id) if kind == "movie" else (VaultLink.series_id == model.id))
-            .where(VaultLink.url.ilike(f"%{imdb_id}%"))
+            .where(VaultLink.url.ilike(f"%{imdb_id}%"), VaultLink.status != VaultStatus.REJECTED)
             .limit(1)
         )
         if existing:

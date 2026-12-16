@@ -9,7 +9,7 @@ from app.core.config import BASE_DIR, get_settings
 from app.core.templating import templates
 from app.dependencies.auth import get_current_user
 from app.routers import health, seo
-from app.routers.admin import analytics as admin_analytics, applications as admin_applications, audit as admin_audit, contributions as admin_contributions, dashboard, mail_log, moderation, movies as admin_movies, series as admin_series, settings as admin_settings, social_moderation, taxonomies as admin_taxonomies, users as admin_users, vault as admin_vault
+from app.routers.admin import analytics as admin_analytics, applications as admin_applications, audit as admin_audit, contributions as admin_contributions, dashboard, mail_log, moderation, movies as admin_movies, series as admin_series, settings as admin_settings, social_moderation, system as admin_system, taxonomies as admin_taxonomies, users as admin_users, vault as admin_vault
 from app.routers.auth import accounts, email_verification, password_reset, profile
 from app.routers.community import leaderboard, members, messages, notifications, public_profile, social_friends, social_settings
 from app.routers.community import api_messages, events
@@ -163,6 +163,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_audit.router)
     app.include_router(admin_analytics.router)
     app.include_router(social_moderation.router)
+    app.include_router(admin_system.router)
 
     @app.exception_handler(404)
     async def not_found(request: Request, exc):

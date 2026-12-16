@@ -47,6 +47,46 @@ async def _title_of(session: AsyncSession, link: VaultLink) -> tuple[str, str] |
     return None
 
 
+async def _reject_contribution_for(session: AsyncSession, title_id, admin: User, note: str) -> None:
+    """Mark the /contribute/ row behind this title rejected, if there is one."""
+    pending = (
+        await session.scalars(select(Contribution).where(Contribution.status == ContributionStatus.PENDING))
+    ).all()
+    for row in pending:
+        try:
+            payload = json.loads(row.payload or "{}")
+        except (ValueError, TypeError):
+            continue
+        if payload.get("movie_id") == str(title_id) or payload.get("series_id") == str(title_id):
+            row.status = ContributionStatus.REJECTED
+            row.reviewed_by = admin.id
+            row.review_note = note[:500]
+            row.reviewed_at = _now()
+            break
+
+
+async def _discard_if_all_rejected(session: AsyncSession, link: VaultLink, admin: User) -> None:
+    """Drop the draft title once nothing on it is left to review.
+
+    A rejected submission must not leave a dead draft behind: the title would sit
+    unpublished forever and its IMDb id would stay blocked from resubmission.
+    """
+    column = VaultLink.series_id if link.series_id is not None else VaultLink.movie_id
+    title_id = link.series_id if link.series_id is not None else link.movie_id
+    still_pending = await session.scalar(
+        select(func.count(VaultLink.id)).where(column == title_id, VaultLink.status == VaultStatus.PENDING)
+    )
+    if still_pending:
+        return
+    discarded = await vault.discard_draft(
+        session,
+        series_id=title_id if link.series_id is not None else None,
+        movie_id=title_id if link.movie_id is not None else None,
+    )
+    if discarded:
+        await _reject_contribution_for(session, title_id, admin, link.review_note or "")
+
+
 async def _mark_contribution(session: AsyncSession, title_id, admin: User, reward: int) -> None:
     """Mark the /contribute/ row for this title approved and pay its title bonus.
 
@@ -211,6 +251,9 @@ async def reject_link(
         return RedirectResponse(_URL, status_code=303)
 
     await vault.reject_link(session, admin, link, note=note.strip())
+    # Rejecting the last pending link on a draft submission discards the draft, so the
+    # title does not linger unpublished and its IMDb id stays open for a resubmission.
+    await _discard_if_all_rejected(session, link, admin)
     log_action(session, admin, "vault.rejected", target=str(link.url)[:255], detail=link.review_note)
     await session.commit()
     request.session["flash_message"] = "Link rejected."
@@ -314,6 +357,13 @@ async def reject_all_links(
             row.review_note = note[:500]
             row.reviewed_at = _now()
             break
+
+    # Nothing is left to review on this title, so a draft submission goes with it.
+    await vault.discard_draft(
+        session,
+        series_id=title_id if kind == "series" else None,
+        movie_id=title_id if kind != "series" else None,
+    )
 
     log_action(session, admin, "vault.rejected_all", target=item.title[:255], detail=f"{len(links)} links, note={note[:100]}")
     await session.commit()

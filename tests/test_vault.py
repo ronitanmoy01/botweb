@@ -914,3 +914,140 @@ def test_series_page_shows_community_rating_button_and_modal(client):
     _login(client, f"rater@{_HOST}")
     signed_in = client.get("/series/rated-series/").text
     assert '/series/rated-series/rate/' in signed_in
+
+
+# --- rejecting a submission discards its draft, and frees the IMDb id ---
+
+def test_rejecting_the_last_link_discards_the_draft_movie(client):
+    """A rejected submission used to leave its draft behind forever, and the draft's
+    IMDb link kept blocking any resubmission of the same title."""
+    _seed(f"dropmember@{_HOST}")
+    _seed(f"dropadmin@{_HOST}", role=Role.ADMIN)
+
+    _login(client, f"dropmember@{_HOST}")
+    _contribute(client)
+    movie = _movie_by_title(_SCRAPED["title"])
+    assert movie is not None and movie.status == MovieStatus.DRAFT
+
+    _login(client, f"dropadmin@{_HOST}")
+    queue = client.get("/admin-panel/vault/")
+    client.post(
+        f"/admin-panel/vault/{movie.id}/reject-all/",
+        data={"csrf_token": _csrf(queue.text), "kind": "movie", "note": "Not a real release"},
+        follow_redirects=False,
+    )
+
+    assert _movie_by_title(_SCRAPED["title"]) is None, "the draft must not survive its rejection"
+
+
+def test_rejecting_the_last_link_discards_the_draft_series(client):
+    _seed(f"dropseriesmember@{_HOST}")
+    _seed(f"dropseriesadmin@{_HOST}", role=Role.ADMIN)
+
+    _login(client, f"dropseriesmember@{_HOST}")
+    _contribute(client, kind="series")
+
+    async def series_row():
+        async with SessionLocal() as session:
+            return await session.scalar(select(Series).where(Series.title == _SCRAPED["title"]))
+
+    series = asyncio.run(series_row())
+    assert series is not None and series.status == MovieStatus.DRAFT
+
+    _login(client, f"dropseriesadmin@{_HOST}")
+    queue = client.get("/admin-panel/vault/")
+    client.post(
+        f"/admin-panel/vault/{series.id}/reject-all/",
+        data={"csrf_token": _csrf(queue.text), "kind": "series", "note": "Bad source"},
+        follow_redirects=False,
+    )
+
+    assert asyncio.run(series_row()) is None
+
+
+def test_rejecting_one_link_keeps_the_draft_while_others_are_pending(client):
+    """Only the last rejection discards the draft; a still-reviewable title stays."""
+    _seed(f"partmember@{_HOST}")
+    _seed(f"partadmin@{_HOST}", role=Role.ADMIN)
+
+    _login(client, f"partmember@{_HOST}")
+    _contribute(client)
+    movie = _movie_by_title(_SCRAPED["title"])
+    link = next(row for row in _links_for(movie.id) if row.kind != "imdb")
+
+    _login(client, f"partadmin@{_HOST}")
+    queue = client.get("/admin-panel/vault/")
+    client.post(
+        f"/admin-panel/vault/{link.id}/reject/",
+        data={"csrf_token": _csrf(queue.text), "note": "Dead link"},
+        follow_redirects=False,
+    )
+
+    assert _movie_by_title(_SCRAPED["title"]) is not None
+
+
+def test_rejected_imdb_link_can_be_submitted_again(client):
+    """The duplicate guard must ignore rejected links, or a turned-down title could
+    never be submitted a second time."""
+    _seed(f"retrymember@{_HOST}")
+    _seed(f"retryadmin@{_HOST}", role=Role.ADMIN)
+
+    _login(client, f"retrymember@{_HOST}")
+    _contribute(client)
+    movie = _movie_by_title(_SCRAPED["title"])
+
+    _login(client, f"retryadmin@{_HOST}")
+    queue = client.get("/admin-panel/vault/")
+    client.post(
+        f"/admin-panel/vault/{movie.id}/reject-all/",
+        data={"csrf_token": _csrf(queue.text), "kind": "movie", "note": "Wrong title"},
+        follow_redirects=False,
+    )
+
+    _login(client, f"retrymember@{_HOST}")
+    page = _contribute(client)
+    assert page.status_code == 303, "resubmitting a rejected title must be accepted"
+    assert "already been submitted" not in page.text
+    assert _movie_by_title(_SCRAPED["title"]) is not None
+
+
+def test_contribution_review_page_shows_full_details_not_just_the_name(client):
+    """An admin approving a submission has to be able to verify it, so the queue must
+    show the submitter, the kind, the title's metadata and every submitted link."""
+    _seed(f"detailmember@{_HOST}")
+    _seed(f"detailadmin@{_HOST}", role=Role.ADMIN)
+
+    _login(client, f"detailmember@{_HOST}")
+    _contribute(client)
+
+    _login(client, f"detailadmin@{_HOST}")
+    html = client.get("/admin-panel/contributions/").text
+
+    assert _SCRAPED["title"] in html
+    assert "detailmember" in html, "the submitter must be visible"
+    assert "movie" in html.lower(), "the kind must be visible"
+    assert "https://a.example/watch" in html, "submitted links must be visible to verify"
+    assert "1994" in html, "the scraped year must be visible"
+
+
+def test_contribution_review_page_handles_a_row_without_a_title(client):
+    """Hand-written contributions have no payload; the page must still render."""
+    from app.models.community import Contribution, ContributionStatus
+
+    _seed(f"plainadmin@{_HOST}", role=Role.ADMIN)
+
+    async def add() -> None:
+        async with SessionLocal() as session:
+            admin = await session.scalar(select(User).where(User.email == f"plainadmin@{_HOST}"))
+            session.add(Contribution(
+                user_id=admin.id, title="Hand written note", description="No payload here",
+                status=ContributionStatus.PENDING,
+            ))
+            await session.commit()
+
+    asyncio.run(add())
+
+    _login(client, f"plainadmin@{_HOST}")
+    html = client.get("/admin-panel/contributions/").text
+    assert "Hand written note" in html
+    assert "No payload here" in html

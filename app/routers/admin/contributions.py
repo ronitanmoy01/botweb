@@ -75,6 +75,41 @@ async def _publish_title(session: AsyncSession, contribution: Contribution, admi
         await vault.approve_link(session, admin, link, reward)
 
 
+async def _review_row(session: AsyncSession, contribution: Contribution) -> dict:
+    """Resolve a contribution into everything an admin needs to verify it.
+
+    Hand-written rows have no payload, so kind/title/links stay None and the
+    template falls back to the title text.
+    """
+    kind = title = None
+    links: list[VaultLink] = []
+    try:
+        payload = json.loads(contribution.payload or "{}")
+    except (ValueError, TypeError):
+        payload = {}
+    if isinstance(payload, dict):
+        if payload.get("kind") in ("movie", "series"):
+            kind = payload["kind"]
+        try:
+            if payload.get("movie_id"):
+                kind = kind or "movie"
+                title = await session.get(Movie, uuid.UUID(str(payload["movie_id"])))
+            elif payload.get("series_id"):
+                kind = kind or "series"
+                title = await session.get(Series, uuid.UUID(str(payload["series_id"])))
+        except (ValueError, TypeError):
+            title = None
+    if title is not None:
+        column = VaultLink.series_id if isinstance(title, Series) else VaultLink.movie_id
+        links = list(
+            await session.scalars(
+                select(VaultLink).where(column == title.id).order_by(VaultLink.created_at.asc())
+            )
+        )
+    author = await session.get(User, contribution.user_id)
+    return {"c": contribution, "kind": kind, "title": title, "links": links, "author": author}
+
+
 @router.get("/", response_class=HTMLResponse)
 async def contributions_list(
     request: Request, admin: User = Depends(require_roles(Role.SUPER_ADMIN, Role.ADMIN, Role.EDITOR)), session: AsyncSession = Depends(get_session)
@@ -87,6 +122,7 @@ async def contributions_list(
             select(Contribution).where(Contribution.status != ContributionStatus.PENDING).order_by(Contribution.created_at.desc()).limit(50)
         )
     ).all()
+    pending_rows = [await _review_row(session, c) for c in pending]
     return templates.TemplateResponse(
         request,
         "admin/contributions.html",
@@ -94,7 +130,7 @@ async def contributions_list(
             "page_title": "Contributions",
             "actor": admin,
             "csrf_token": get_csrf_token(request),
-            "pending": pending,
+            "pending": pending_rows,
             "reviewed": reviewed,
             "flash_message": request.session.pop("flash_message", None),
         },
@@ -164,6 +200,19 @@ async def reject_contribution(
     contribution.reviewed_by = admin.id
     contribution.review_note = note.strip()[:500]
     contribution.reviewed_at = _now()
+
+    # A rejected submission must not leave its draft title behind: it would stay
+    # unpublished and keep its IMDb id blocked from ever being submitted again.
+    try:
+        payload = json.loads(contribution.payload or "{}")
+        await vault.discard_draft(
+            session,
+            movie_id=payload.get("movie_id") or None,
+            series_id=payload.get("series_id") or None,
+        )
+    except (ValueError, TypeError, AttributeError):
+        pass
+
     log_action(session, admin, "contribution.rejected", target=contribution.title[:255], detail=contribution.review_note)
     await session.commit()
     request.session["flash_message"] = f"Rejected “{contribution.title}”."

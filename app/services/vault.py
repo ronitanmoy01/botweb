@@ -6,10 +6,12 @@ auto-approved for staff and users granted the permission. Approval credits
 points exactly once, keyed to the link row.
 """
 
-from sqlalchemy import select
+import uuid
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from urllib.parse import urlparse
 
+from app.models.catalog import Comment, Episode, Favorite, Movie, MovieStatus, Review, Season, Series, Watchlist
 from app.models.community import PointsReason
 from app.models.user import Role, User
 from app.models.vault import VaultKind, VaultLink, VaultStatus
@@ -155,6 +157,37 @@ async def imdb_link_for(session: AsyncSession, *, movie_id=None, series_id=None)
 def kind_for(url: str) -> str:
     """An imdb.com link is the identity link; everything else is a file source."""
     return VaultKind.IMDB if "imdb.com" in url.lower() else VaultKind.FILE
+
+
+async def discard_draft(session: AsyncSession, *, movie_id=None, series_id=None) -> bool:
+    """Delete a still-draft title whose submission was rejected.
+
+    A draft only exists because a member submitted it, so once the submission is
+    rejected the row is dead weight — and it would keep its IMDb id blocked from
+    ever being submitted again. Published titles are never touched.
+    """
+    model = Series if series_id is not None else Movie
+    raw = series_id if series_id is not None else movie_id
+    if not raw:
+        return False
+    try:
+        item = await session.get(model, raw if isinstance(raw, uuid.UUID) else uuid.UUID(str(raw)))
+    except (ValueError, TypeError):
+        return False
+    if item is None or item.status != MovieStatus.DRAFT:
+        return False
+
+    # SQLite does not enforce ON DELETE CASCADE, so clear dependents explicitly.
+    fk = "series_id" if series_id is not None else "movie_id"
+    for dependent in (Review, Comment, Favorite, Watchlist, VaultLink):
+        await session.execute(delete(dependent).where(getattr(dependent, fk) == item.id))
+    if series_id is not None:
+        await session.execute(
+            delete(Episode).where(Episode.season_id.in_(select(Season.id).where(Season.series_id == item.id)))
+        )
+        await session.execute(delete(Season).where(Season.series_id == item.id))
+    await session.delete(item)
+    return True
 
 
 def _now():
