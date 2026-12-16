@@ -1,5 +1,5 @@
-# VCS and local env
-.git
+# Local env only — .git is copied so the Dockerfile can bake the build's
+# commit/branch into build_info.json, then removed in the same RUN layer.
 .env
 
 # Python caches and virtualenvs

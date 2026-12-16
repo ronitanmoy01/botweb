@@ -156,8 +156,22 @@ def _format_dt(value):
     return f"{dt.strftime('%b')} {dt.day}, {dt.year}, {hour}:{dt.minute:02d} {ampm}"
 
 
+def _format_date(value):
+    """Date only, same style as _format_dt: Dec 7, 2024."""
+    dt = _local_dt(value)
+    return f"{dt.strftime('%b')} {dt.day}, {dt.year}" if dt else ""
+
+
+def _format_month(value):
+    """Month and year only: Dec 2024."""
+    dt = _local_dt(value)
+    return f"{dt.strftime('%b')} {dt.year}" if dt else ""
+
+
 templates.env.filters["local_dt"] = _local_dt
 templates.env.filters["format_dt"] = _format_dt
+templates.env.filters["format_date"] = _format_date
+templates.env.filters["format_month"] = _format_month
 
 
 def _from_json(value: str) -> dict:

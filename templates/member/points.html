@@ -19,7 +19,7 @@
         {% if ledger %}
           {% for entry in ledger %}
             <tr class="hover:bg-white/5">
-              <td class="px-4 py-3 text-gray-400">{{ entry.created_at|local_dt }}</td>
+              <td class="px-4 py-3 text-gray-400">{{ entry.created_at|format_dt }}</td>
               <td class="px-4 py-3">
                 {% if entry.reason == 'contribution_reward' %}
                   <span class="text-green-400">Contribution approved</span>

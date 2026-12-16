@@ -57,7 +57,7 @@
               <a href="/member/{{ row.author.display_name | urlencode }}/" class="text-gray-300 hover:underline">{{ row.author.display_name or row.author.email }}</a>
               <span class="text-gray-600">({{ row.author.email }})</span>
               {% else %}unknown user{% endif %}
-              · {{ (c.created_at|local_dt).strftime('%b %d, %Y %H:%M') }}
+              · {{ c.created_at|format_dt }}
             </p>
 
             {% if row.links %}

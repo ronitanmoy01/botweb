@@ -7,3 +7,4 @@ __pycache__/
 uploads/
 .python-version.local
 graphify-out/
+build_info.json

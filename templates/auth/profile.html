@@ -30,7 +30,7 @@
             </span>
             <span class="text-gray-400">Verify to unlock contributions and referrals.</span>
             {% endif %}
-            <span class="block text-gray-400">Member since {{ (user.created_at|local_dt).day }} {{ (user.created_at|local_dt).strftime('%B %Y') }}</span>
+            <span class="block text-gray-400">Member since {{ user.created_at|format_month }}</span>
           </div>
           {# An unverified member can ask for a fresh verification link from here. #}
           {% if not user.email_verified_at %}
@@ -207,7 +207,7 @@
                 {% elif review.series_id %}
                 <a href="/series/{{ review.series.slug }}/" class="font-semibold text-sm hover:text-cyan-400">{{ review.series.title }}</a>
                 {% endif %}
-                <p class="text-xs text-gray-500 mt-1">{{ (review.created_at|local_dt).strftime('%b %d, %Y') }}</p>
+                <p class="text-xs text-gray-500 mt-1">{{ review.created_at|format_date }}</p>
               </div>
               <div class="flex items-center gap-3">
                 <span class="text-2xl font-bold text-cyan-400">{{ review.rating|int }}</span>
@@ -236,7 +236,7 @@
           <div class="rounded-lg border border-white/10 p-3">
             <p class="text-xs text-gray-300">{{ comment.content }}</p>
             <div class="mt-2 flex items-center justify-between">
-              <p class="text-xs text-gray-500">{{ (comment.created_at|local_dt).strftime('%b %d, %Y') }}</p>
+              <p class="text-xs text-gray-500">{{ comment.created_at|format_date }}</p>
               <div class="flex gap-3 text-xs">
                 <button onclick="document.getElementById('edit-comment-{{ comment.id }}').classList.toggle('hidden')" class="text-cyan-400 hover:underline">Edit</button>
                 <form method="post" action="/comments/{{ comment.id }}/delete/" class="inline" onsubmit="return confirm('Delete this comment?')">

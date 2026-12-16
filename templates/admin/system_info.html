@@ -48,7 +48,7 @@
         {{ row("Framework", info.framework) }}
         {{ row("Database", info.database) }}
         {{ row("Platform", info.platform, mono=true) }}
-        {{ row("Server Time (UTC)", info.server_time.strftime('%b %d, %Y %H:%M:%S')) }}
+        {{ row("Server Time", info.server_time|format_dt) }}
       </div>
     </div>
 

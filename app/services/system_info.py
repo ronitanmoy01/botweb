@@ -5,6 +5,7 @@ build time through environment variables. Reading `.git` directly is the local
 fallback, and "unknown" is the honest answer when neither exists.
 """
 
+import json
 import os
 import platform
 import sys
@@ -16,35 +17,93 @@ from app.core.config import BASE_DIR, get_settings
 
 _UNKNOWN = "unknown"
 _GITHUB = "https://github.com/ronitanmoy01/botweb"
+# Written by the Dockerfile at build time, before .git is removed from the image.
+_BUILD_FILE = BASE_DIR / "build_info.json"
 
 
-def _git_value(*path: str) -> str | None:
-    """Read one ref out of a plain .git directory, or None when there is none."""
+def _read(path: Path) -> str | None:
     try:
-        return (BASE_DIR.joinpath(".git", *path)).read_text(encoding="utf-8").strip()
+        return path.read_text(encoding="utf-8").strip()
     except OSError:
         return None
 
 
-def _commit() -> str:
-    baked = os.environ.get("GIT_COMMIT", "").strip()
-    if baked:
-        return baked
+def _git_value(*path: str) -> str | None:
+    """Read one ref out of a plain .git directory, or None when there is none."""
+    return _read(BASE_DIR.joinpath(".git", *path))
+
+
+def _git_ref(ref: str) -> str | None:
+    """Resolve a ref, falling back to packed-refs (clones and GC pack them)."""
+    value = _git_value(*ref.split("/"))
+    if value:
+        return value
+    packed = _git_value("packed-refs") or ""
+    for line in packed.splitlines():
+        sha, _, name = line.partition(" ")
+        if name.strip() == ref and not sha.startswith(("#", "^")):
+            return sha
+    return None
+
+
+def _git_commit() -> str | None:
     head = _git_value("HEAD")
     if not head:
-        return _UNKNOWN
-    # HEAD is either the sha itself (detached) or "ref: refs/heads/main".
+        return None
+    # HEAD is either the sha itself (detached checkout) or "ref: refs/heads/main".
     if head.startswith("ref: "):
-        return _git_value(*head[5:].split("/")) or _UNKNOWN
+        return _git_ref(head[5:].strip())
     return head
 
 
-def _branch() -> str:
-    baked = os.environ.get("GIT_BRANCH", "").strip()
-    if baked:
-        return baked
+def _git_branch() -> str | None:
     head = _git_value("HEAD") or ""
-    return head[5:].removeprefix("refs/heads/") if head.startswith("ref: ") else "(detached)"
+    if head.startswith("ref: "):
+        return head[5:].strip().removeprefix("refs/heads/")
+    return None
+
+
+def _baked() -> dict:
+    raw = _read(_BUILD_FILE)
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _commit() -> str:
+    return (
+        os.environ.get("GIT_COMMIT", "").strip()
+        or str(_baked().get("commit") or "").strip()
+        or _git_commit()
+        or _UNKNOWN
+    )
+
+
+def _branch() -> str:
+    return (
+        os.environ.get("GIT_BRANCH", "").strip()
+        or str(_baked().get("branch") or "").strip()
+        or _git_branch()
+        or _UNKNOWN
+    )
+
+
+def write_build_info() -> dict:
+    """Freeze the build's git facts into build_info.json before .git is stripped.
+
+    Best-effort: a source archive with no .git simply writes unknown values.
+    """
+    data = {
+        "commit": _git_commit() or _UNKNOWN,
+        "branch": _git_branch() or _UNKNOWN,
+        "built_at": datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC"),
+    }
+    _BUILD_FILE.write_text(json.dumps(data), encoding="utf-8")
+    return data
 
 
 def _version() -> str:
@@ -77,7 +136,7 @@ def build_info() -> dict:
         "commit": commit,
         "short_commit": commit[:7] if commit != _UNKNOWN else _UNKNOWN,
         "branch": _branch(),
-        "build_date": os.environ.get("BUILD_DATE", "").strip() or _UNKNOWN,
+        "build_date": os.environ.get("BUILD_DATE", "").strip() or str(_baked().get("built_at") or "").strip() or _UNKNOWN,
         "environment": settings.environment,
         "python": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
         "platform": platform.platform(),

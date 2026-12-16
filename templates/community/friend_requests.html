@@ -17,7 +17,7 @@
         <img src="{{ avatar_url(item.user) }}" alt="{{ item.user.display_name or item.user.email.split('@')[0] }}" class="h-12 w-12 rounded-full object-cover" referrerpolicy="no-referrer" onerror="this.src='{{ fallback_avatar_url(item.user) }}'">
         <div>
           <a href="/member/{{ item.user.display_name }}/" class="font-semibold text-white hover:text-accent">{{ item.user.display_name or item.user.email.split('@')[0] }}</a>
-          <div class="text-xs text-gray-400">{{ item.request.created_at|local_dt }}</div>
+          <div class="text-xs text-gray-400">{{ item.request.created_at|format_dt }}</div>
         </div>
       </div>
       <div class="flex gap-2">
@@ -48,7 +48,7 @@
         <img src="{{ avatar_url(item.user) }}" alt="{{ item.user.display_name or item.user.email.split('@')[0] }}" class="h-12 w-12 rounded-full object-cover" referrerpolicy="no-referrer" onerror="this.src='{{ fallback_avatar_url(item.user) }}'">
         <div>
           <a href="/member/{{ item.user.display_name }}/" class="font-semibold text-white hover:text-accent">{{ item.user.display_name or item.user.email.split('@')[0] }}</a>
-          <div class="text-xs text-gray-400">Sent {{ item.request.created_at|local_dt }}</div>
+          <div class="text-xs text-gray-400">Sent {{ item.request.created_at|format_dt }}</div>
         </div>
       </div>
       <form method="post" action="/friends/cancel/" class="inline">

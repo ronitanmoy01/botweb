@@ -24,7 +24,7 @@
           <a href="/member/{{ item.user.display_name }}/" class="font-semibold text-white hover:text-accent">{{ item.user.display_name or item.user.email.split('@')[0] }}</a>
           <span class="ml-1 inline-block h-2.5 w-2.5 rounded-full align-middle" data-presence-dot title="{{ 'Online' if item.online else 'Offline' }}" style="background:{{ '#22c55e' if item.online else '#6b7280' }}" data-presence-user-id="{{ item.user.id }}"></span>
           <span class="ml-1 text-xs {{ 'text-green-400' if item.online else 'text-gray-500' }}" data-presence-label>{{ 'Active now' if item.online else 'Offline' }}</span>
-          <div class="text-xs text-gray-400">Friends since {{ item.friendship.created_at|local_dt|default('Unknown') }}</div>
+          <div class="text-xs text-gray-400">Friends since {{ item.friendship.created_at|format_dt|default('Unknown') }}</div>
         </div>
       </div>
       <div class="flex gap-2">

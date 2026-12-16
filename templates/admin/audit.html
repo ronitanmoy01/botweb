@@ -19,7 +19,7 @@
       <tbody>
         {% for row in rows %}
         <tr class="border-b border-white/5">
-          <td class="px-4 py-2 text-gray-400">{{ (row.created_at|local_dt).strftime('%d %b %Y %H:%M') if row.created_at else '' }}</td>
+          <td class="px-4 py-2 text-gray-400">{{ row.created_at|format_dt if row.created_at else '' }}</td>
           <td class="px-4 py-2">{{ row.actor_email }}</td>
           <td class="px-4 py-2 font-mono text-xs">{{ row.action }}</td>
           <td class="px-4 py-2">{{ row.target }}</td>

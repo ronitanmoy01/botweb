@@ -38,10 +38,13 @@ def _utcnow() -> datetime:
 
 def _email_context(data: dict) -> dict:
     settings = get_settings()
+    from app.core.templating import format_local_dt
+
     return {
         "base_url": settings.app_base_url.rstrip("/"),
         "site_name": settings.site_name,
-        "now": _utcnow().strftime("%Y-%m-%d %H:%M UTC"),
+        # Emails render the site's display timezone, not bare UTC.
+        "now": format_local_dt(_utcnow(), "%b %d, %Y, %I:%M %p"),
         **(data or {}),
     }
 

@@ -16,7 +16,7 @@
         <img src="{{ avatar_url(item.user) }}" alt="{{ item.user.display_name or item.user.email.split('@')[0] }}" class="h-12 w-12 rounded-full object-cover" referrerpolicy="no-referrer" onerror="this.src='{{ fallback_avatar_url(item.user) }}'">
         <div>
           <div class="font-semibold text-white">{{ item.user.display_name or item.user.email.split('@')[0] }}</div>
-          <div class="text-xs text-gray-400">Blocked {{ item.block.created_at|local_dt }}</div>
+          <div class="text-xs text-gray-400">Blocked {{ item.block.created_at|format_dt }}</div>
         </div>
       </div>
       <form method="post" action="/friends/unblock/" class="inline">

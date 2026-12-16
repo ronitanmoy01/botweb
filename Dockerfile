@@ -17,6 +17,10 @@ RUN uv sync --frozen --no-dev
 # Copy application code
 COPY . .
 
+# Record the commit and branch this image was built from (the System Information
+# page reads it), then drop .git so it never ships.
+RUN uv run python -c "from app.services.system_info import write_build_info; write_build_info()" && rm -rf .git
+
 # Persist uploaded media outside the image layer
 VOLUME /app/uploads
 

@@ -21,21 +21,21 @@
           {% if item.type == 'friend_request_received' %}
             <a href="/friends/requests/" class="block hover:opacity-80">
               <p class="text-sm text-white"><strong>Friend request</strong> from a member</p>
-              <p class="mt-1 text-xs text-gray-400">{{ item.created_at|local_dt }}</p>
+              <p class="mt-1 text-xs text-gray-400">{{ item.created_at|format_dt }}</p>
             </a>
           {% elif item.type == 'friend_request_accepted' %}
             <a href="/friends/" class="block hover:opacity-80">
               <p class="text-sm text-white"><strong>Friend request accepted</strong> — you're now friends</p>
-              <p class="mt-1 text-xs text-gray-400">{{ item.created_at|local_dt }}</p>
+              <p class="mt-1 text-xs text-gray-400">{{ item.created_at|format_dt }}</p>
             </a>
           {% elif item.type == 'new_message' %}
             <a href="/messages/{{ item.actor_id }}/" class="block hover:opacity-80">
               <p class="text-sm text-white"><strong>New message</strong> in conversation</p>
-              <p class="mt-1 text-xs text-gray-400">{{ item.created_at|local_dt }}</p>
+              <p class="mt-1 text-xs text-gray-400">{{ item.created_at|format_dt }}</p>
             </a>
           {% else %}
             <p class="text-sm text-white"><strong>Notification</strong></p>
-            <p class="mt-1 text-xs text-gray-400">{{ item.created_at|local_dt }}</p>
+            <p class="mt-1 text-xs text-gray-400">{{ item.created_at|format_dt }}</p>
           {% endif %}
         </div>
         {% if not item.is_read %}

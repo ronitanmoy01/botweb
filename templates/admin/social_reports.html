@@ -27,7 +27,7 @@
           </td>
           <td class="px-6 py-4 text-sm">{{ item.reporter.display_name or item.reporter.email.split('@')[0] }}</td>
           <td class="px-6 py-4 text-sm">{{ item.report.reason }}</td>
-          <td class="px-6 py-4 text-sm text-gray-400">{{ item.report.created_at|local_dt }}</td>
+          <td class="px-6 py-4 text-sm text-gray-400">{{ item.report.created_at|format_dt }}</td>
           <td class="px-6 py-4">
             <div class="flex gap-2">
               <form method="post" action="/admin-panel/social/reports/review/">
@@ -80,7 +80,7 @@
           </td>
           <td class="px-6 py-4 text-sm">{{ item.reporter.display_name or item.reporter.email.split('@')[0] }}</td>
           <td class="px-6 py-4 text-sm">{{ item.report.reason }}</td>
-          <td class="px-6 py-4 text-sm text-gray-400">{{ item.report.created_at|local_dt }}</td>
+          <td class="px-6 py-4 text-sm text-gray-400">{{ item.report.created_at|format_dt }}</td>
           <td class="px-6 py-4">
             <div class="flex gap-2">
               <form method="post" action="/admin-panel/social/user-reports/review/">
