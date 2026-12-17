@@ -194,11 +194,12 @@ COPY . .
 CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
-The build context must include `.git` (the repo `.dockerignore` does not exclude it):
-the image records its commit into `build_info.json` and then deletes `.git`, so the
-admin System Information page can show what is actually running. Platforms that hand
-the builder a source archive instead of a git checkout strip `.git`, and the page then
-reports the commit as `unknown` (the Dockerfile prints a warning during that build).
+The image records its commit, branch and build time into `build_info.json` and then
+deletes `.git`, so the admin System Information page can show what is actually running.
+Sources, in order: `GIT_COMMIT`/`GIT_BRANCH` build env (set these in CI for the exact
+commit, e.g. `--build-arg GIT_COMMIT=$(git rev-parse HEAD)`), then `.git` from the
+build context, then the current head of the branch from the public GitHub API (which
+is what a platform building from a file snapshot gets).
 
 `docker-compose.yml`:
 

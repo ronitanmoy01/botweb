@@ -14,11 +14,15 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 
-# Copy application code, including .git (.dockerignore does not exclude it) so the
-# build can record the commit. A build context without .git (e.g. a source archive)
-# cannot know its commit; warn loudly instead of silently shipping "unknown".
+# Copy application code. .git is not excluded by .dockerignore, so a git-checkout
+# context records its exact commit; a platform that builds from a file snapshot
+# (no .git) falls back to the GitHub head of the branch at build time.
 COPY . .
-RUN test -d .git || echo "WARNING: build context has no .git — build from a git clone so System Information can show the commit" >&2
+
+# CI can pass the exact commit (--build-arg GIT_COMMIT=$(git rev-parse HEAD));
+# otherwise the build resolves it from .git or the GitHub branch head.
+ARG GIT_COMMIT=
+ARG GIT_BRANCH=
 RUN uv run python -c "from app.services.system_info import write_build_info; write_build_info()" && rm -rf .git
 
 # Persist uploaded media outside the image layer

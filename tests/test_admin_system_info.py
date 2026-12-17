@@ -201,9 +201,27 @@ def test_remote_commit_info_is_cached_and_swallows_failures(monkeypatch):
     assert asyncio.run(system_info.remote_commit_info("main")) == {}
 
 
-def test_write_build_info_is_honestly_unknown_without_git(tmp_path, monkeypatch):
-    """No .git in the build context and no git env: the baked facts stay unknown,
-    and the GitHub Repository card is what reports the branch head instead."""
+def test_write_build_info_resolves_commit_without_git_in_context(tmp_path, monkeypatch):
+    """Northflank builds from a file snapshot with no .git. The build step then asks
+    GitHub for the branch head, so the image still knows the commit it was built from."""
+    from app.services import system_info
+
+    monkeypatch.setattr(system_info, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(system_info, "_BUILD_FILE", tmp_path / "build_info.json")
+    monkeypatch.delenv("GIT_COMMIT", raising=False)
+    monkeypatch.delenv("GIT_BRANCH", raising=False)
+    monkeypatch.delenv("BUILD_DATE", raising=False)
+    sha = "d" * 40
+    monkeypatch.setattr(system_info, "_github_head", lambda branch: sha if branch == "main" else None)
+
+    data = system_info.write_build_info()
+    assert data["commit"] == sha
+    assert data["branch"] == "main"
+    assert data["built_at"] != "unknown"
+
+
+def test_write_build_info_stays_unknown_when_github_is_unreachable(tmp_path, monkeypatch):
+    """An offline build still succeeds; the facts are honestly unknown."""
     from app.services import system_info
 
     monkeypatch.setattr(system_info, "BASE_DIR", tmp_path)
@@ -212,10 +230,13 @@ def test_write_build_info_is_honestly_unknown_without_git(tmp_path, monkeypatch)
     monkeypatch.delenv("GIT_BRANCH", raising=False)
     monkeypatch.delenv("BUILD_DATE", raising=False)
 
+    def boom(*args, **kwargs):
+        raise OSError("no network in build sandbox")
+
+    monkeypatch.setattr("httpx.get", boom)
     data = system_info.write_build_info()
     assert data["commit"] == "unknown"
-    assert data["branch"] == "unknown"
-    assert data["built_at"] != "unknown"
+    assert data["branch"] == "main"
 
 
 def test_build_card_does_not_borrow_github_data(client, monkeypatch):

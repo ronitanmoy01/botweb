@@ -102,16 +102,37 @@ def _branch() -> str:
     )
 
 
+def _github_head(branch: str) -> str | None:
+    """Branch head sha from GitHub, resolved during `docker build`.
+
+    Northflank hands the builder a file snapshot with no .git, so this is how the
+    image learns its own commit without any platform build settings. Best-effort:
+    a failed lookup leaves the commit unknown instead of failing the build.
+    """
+    import httpx
+
+    try:
+        response = httpx.get(
+            f"{_GITHUB.replace('github.com', 'api.github.com/repos')}/commits/{branch}", timeout=10.0
+        )
+        if response.status_code != 200:
+            return None
+        return str(response.json().get("sha") or "") or None
+    except Exception:  # noqa: BLE001 - never fail an image build over a lookup
+        return None
+
+
 def write_build_info() -> dict:
     """Freeze what this image was built from into build_info.json.
 
-    Called by the Dockerfile before .git is deleted. If the build context has no
-    .git and no GIT_COMMIT, the commit is honestly unknown — the GitHub card on
-    the page covers the branch head separately.
+    Called by the Dockerfile before .git is deleted. Sources, in order: build env,
+    the build context's .git, then the GitHub head of the branch (the commit a
+    snapshot build was taken from).
     """
+    branch = _env("GIT_BRANCH") or _git_branch() or "main"
     data = {
-        "commit": _env("GIT_COMMIT") or _git_commit() or _UNKNOWN,
-        "branch": _env("GIT_BRANCH") or _git_branch() or _UNKNOWN,
+        "commit": _env("GIT_COMMIT") or _git_commit() or _github_head(branch) or _UNKNOWN,
+        "branch": branch,
         "built_at": _env("BUILD_DATE") or datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC"),
     }
     _BUILD_FILE.write_text(json.dumps(data), encoding="utf-8")
