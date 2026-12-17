@@ -74,9 +74,15 @@ def _baked() -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _env(name: str) -> str:
+    """Env value, treating the Dockerfile's ``unknown`` placeholder as unset."""
+    value = os.environ.get(name, "").strip()
+    return "" if value == _UNKNOWN else value
+
+
 def _commit() -> str:
     return (
-        os.environ.get("GIT_COMMIT", "").strip()
+        _env("GIT_COMMIT")
         or str(_baked().get("commit") or "").strip()
         or _git_commit()
         or _UNKNOWN
@@ -85,7 +91,7 @@ def _commit() -> str:
 
 def _branch() -> str:
     return (
-        os.environ.get("GIT_BRANCH", "").strip()
+        _env("GIT_BRANCH")
         or str(_baked().get("branch") or "").strip()
         or _git_branch()
         or _UNKNOWN
@@ -95,12 +101,15 @@ def _branch() -> str:
 def write_build_info() -> dict:
     """Freeze the build's git facts into build_info.json before .git is stripped.
 
-    Best-effort: a source archive with no .git simply writes unknown values.
+    Build platforms often drop .git from the build context, so the Dockerfile
+    passes GIT_COMMIT/GIT_BRANCH as build args; those win over .git.
     """
+    commit = _env("GIT_COMMIT") or _git_commit() or _UNKNOWN
+    branch = _env("GIT_BRANCH") or _git_branch() or _UNKNOWN
     data = {
-        "commit": _git_commit() or _UNKNOWN,
-        "branch": _git_branch() or _UNKNOWN,
-        "built_at": datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC"),
+        "commit": commit,
+        "branch": branch,
+        "built_at": _env("BUILD_DATE") or datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC"),
     }
     _BUILD_FILE.write_text(json.dumps(data), encoding="utf-8")
     return data

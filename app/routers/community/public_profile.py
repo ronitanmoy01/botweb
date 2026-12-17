@@ -32,7 +32,11 @@ async def member_profile(
     if user is None or not user.is_active:
         raise HTTPException(status_code=404, detail="Member not found.")
 
-    rank = await session.scalar(select(func.count(User.id)).where(User.points_balance > user.points_balance)) + 1
+    # Rank matches the leaderboard: only active members count, so a banned
+    # account with leftover points cannot push everyone below it down a place.
+    rank = await session.scalar(
+        select(func.count(User.id)).where(User.points_balance > user.points_balance, User.is_active.is_(True))
+    ) + 1
     contributions = (
         await session.scalars(select(Contribution).where(Contribution.user_id == user.id, Contribution.status == ContributionStatus.APPROVED))
     ).all()

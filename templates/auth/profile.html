@@ -30,7 +30,7 @@
             </span>
             <span class="text-gray-400">Verify to unlock contributions and referrals.</span>
             {% endif %}
-            <span class="block text-gray-400">Member since {{ user.created_at|format_month }}</span>
+            <span class="block text-gray-400">Member since {{ user.created_at|format_long_date }}</span>
           </div>
           {# An unverified member can ask for a fresh verification link from here. #}
           {% if not user.email_verified_at %}

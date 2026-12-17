@@ -247,3 +247,29 @@ def test_members_directory_shows_viewer_own_card(client):
 
     filtered = client.get("/members/?online=1").text
     assert "dir_self" in filtered
+
+
+def test_member_profile_rank_ignores_deactivated_members(client):
+    """A banned account keeps its points, so ranking must skip inactive users or
+    everyone below them shows a rank one place too low (as the leaderboard shows)."""
+    import asyncio
+
+    from app.core.database import SessionLocal
+
+    def seed(points: int, active: bool, name: str) -> None:
+        async def run() -> None:
+            async with SessionLocal() as session:
+                session.add(User(
+                    email=_addr(name), password_hash=hash_password("password1234"),
+                    display_name=name, role=Role.USER, points_balance=points, is_active=active,
+                ))
+                await session.commit()
+
+        asyncio.run(run())
+
+    seed(2375, True, "topper")
+    seed(900, False, "banned")
+    seed(175, True, "member")
+
+    html = client.get("/member/member/").text
+    assert "Rank #2" in html, "the banned 900-point account must not count"

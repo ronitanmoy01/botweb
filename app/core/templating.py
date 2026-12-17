@@ -163,15 +163,22 @@ def _format_date(value):
 
 
 def _format_month(value):
-    """Month and year only: Dec 2024."""
+    """Full month and year: December 2024."""
     dt = _local_dt(value)
-    return f"{dt.strftime('%b')} {dt.year}" if dt else ""
+    return f"{dt.strftime('%B')} {dt.year}" if dt else ""
+
+
+def _format_long_date(value):
+    """Day, full month name and year: 7 December 2024 (profile "Joined/Member since")."""
+    dt = _local_dt(value)
+    return f"{dt.day} {dt.strftime('%B')} {dt.year}" if dt else ""
 
 
 templates.env.filters["local_dt"] = _local_dt
 templates.env.filters["format_dt"] = _format_dt
 templates.env.filters["format_date"] = _format_date
 templates.env.filters["format_month"] = _format_month
+templates.env.filters["format_long_date"] = _format_long_date
 
 
 def _from_json(value: str) -> dict:
