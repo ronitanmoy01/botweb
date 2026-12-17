@@ -131,3 +131,71 @@ def test_branch_resolves_from_packed_refs(tmp_path, monkeypatch):
     monkeypatch.delenv("GIT_BRANCH", raising=False)
     assert system_info._commit() == "b" * 40
     assert system_info._branch() == "main"
+
+
+def test_page_renders_when_build_has_no_commit_and_github_is_unreachable(client, monkeypatch):
+    """The page must never 500: a stripped .git plus a failed GitHub call still renders."""
+    from app.services import system_info
+
+    monkeypatch.setattr(system_info, "_remote_cache", {})
+
+    async def boom(branch):
+        return {}
+
+    monkeypatch.setattr("app.routers.admin.system.remote_commit_info", boom)
+
+    _seed("nosha@example.com", Role.SUPER_ADMIN)
+    _login(client, "nosha@example.com")
+    response = client.get("/admin-panel/system/")
+    assert response.status_code == 200
+    assert "System Information" in response.text
+
+
+def test_remote_commit_info_is_cached_and_swallows_failures(monkeypatch):
+    import asyncio
+
+    from app.services import system_info
+
+    monkeypatch.setattr(system_info, "_remote_cache", {})
+    calls: list[str] = []
+
+    class _Response:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"sha": "c" * 40, "commit": {"message": "latest work\n\nbody", "committer": {"date": "2026-12-17T00:00:00Z"}}}
+
+    class _Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url):
+            calls.append(url)
+            return _Response()
+
+    monkeypatch.setattr("httpx.AsyncClient", lambda **kwargs: _Client())
+
+    first = asyncio.run(system_info.remote_commit_info("main"))
+    second = asyncio.run(system_info.remote_commit_info("main"))
+    assert first["sha"] == "c" * 40 and first["message"] == "latest work"
+    assert first == second
+    assert len(calls) == 1, "the second call must come from the cache"
+
+    # A network error returns {} rather than raising.
+    class _Broken:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url):
+            raise OSError("no route to host")
+
+    monkeypatch.setattr(system_info, "_remote_cache", {})
+    monkeypatch.setattr("httpx.AsyncClient", lambda **kwargs: _Broken())
+    assert asyncio.run(system_info.remote_commit_info("main")) == {}

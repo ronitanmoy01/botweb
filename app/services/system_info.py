@@ -1,8 +1,10 @@
 """Build and deployment facts for the super-admin System Information page.
 
-The image is built without `.git` (see .dockerignore), so the commit is baked in at
-build time through environment variables. Reading `.git` directly is the local
-fallback, and "unknown" is the honest answer when neither exists.
+Commit facts come from the first source that has them: environment variables,
+the file the Dockerfile bakes at build time, or a `.git` directory. A build
+platform may provide none of the three (it strips `.git` and passes no build
+args), so `remote_commit_info` can also read the deployed branch from the
+public GitHub repository at runtime.
 """
 
 import json
@@ -19,6 +21,8 @@ _UNKNOWN = "unknown"
 _GITHUB = "https://github.com/ronitanmoy01/botweb"
 # Written by the Dockerfile at build time, before .git is removed from the image.
 _BUILD_FILE = BASE_DIR / "build_info.json"
+_REMOTE_TTL_SECONDS = 900
+_remote_cache: dict[str, tuple[float, dict]] = {}
 
 
 def _read(path: Path) -> str | None:
@@ -135,6 +139,43 @@ def _database() -> str:
     return url.split(":", 1)[0] or _UNKNOWN
 
 
+async def remote_commit_info(branch: str) -> dict:
+    """Latest commit on the deployed branch, read from the public GitHub repo.
+
+    A build platform can strip `.git` and pass no build args, leaving the image
+    with no commit of its own. The branch head is the closest honest answer then,
+    and it is labelled as such. Cached in-process; failures return {} so the page
+    still renders.
+    """
+    branch = branch if branch and branch != _UNKNOWN else "main"
+    now = datetime.now(timezone.utc).timestamp()
+    cached = _remote_cache.get(branch)
+    if cached and now - cached[0] < _REMOTE_TTL_SECONDS:
+        return cached[1]
+
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(
+                f"{_GITHUB.replace('github.com', 'api.github.com/repos')}/commits/{branch}"
+            )
+        if response.status_code != 200:
+            return {}
+        data = response.json()
+        info = {
+            "sha": str(data.get("sha") or ""),
+            "date": str((data.get("commit") or {}).get("committer", {}).get("date") or ""),
+            "message": str((data.get("commit") or {}).get("message") or "").splitlines()[0][:100],
+        }
+    except Exception:  # noqa: BLE001 - a network hiccup must not break an admin page
+        return {}
+    if not info["sha"]:
+        return {}
+    _remote_cache[branch] = (now, info)
+    return info
+
+
 def build_info() -> dict:
     """Everything the System Information page renders."""
     settings = get_settings()
@@ -145,7 +186,7 @@ def build_info() -> dict:
         "commit": commit,
         "short_commit": commit[:7] if commit != _UNKNOWN else _UNKNOWN,
         "branch": _branch(),
-        "build_date": os.environ.get("BUILD_DATE", "").strip() or str(_baked().get("built_at") or "").strip() or _UNKNOWN,
+        "build_date": _env("BUILD_DATE") or str(_baked().get("built_at") or "").strip() or _UNKNOWN,
         "environment": settings.environment,
         "python": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
         "platform": platform.platform(),
