@@ -199,3 +199,47 @@ def test_remote_commit_info_is_cached_and_swallows_failures(monkeypatch):
     monkeypatch.setattr(system_info, "_remote_cache", {})
     monkeypatch.setattr("httpx.AsyncClient", lambda **kwargs: _Broken())
     assert asyncio.run(system_info.remote_commit_info("main")) == {}
+
+
+def test_write_build_info_is_honestly_unknown_without_git(tmp_path, monkeypatch):
+    """No .git in the build context and no git env: the baked facts stay unknown,
+    and the GitHub Repository card is what reports the branch head instead."""
+    from app.services import system_info
+
+    monkeypatch.setattr(system_info, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(system_info, "_BUILD_FILE", tmp_path / "build_info.json")
+    monkeypatch.delenv("GIT_COMMIT", raising=False)
+    monkeypatch.delenv("GIT_BRANCH", raising=False)
+    monkeypatch.delenv("BUILD_DATE", raising=False)
+
+    data = system_info.write_build_info()
+    assert data["commit"] == "unknown"
+    assert data["branch"] == "unknown"
+    assert data["built_at"] != "unknown"
+
+
+def test_build_card_does_not_borrow_github_data(client, monkeypatch):
+    """Build Information must show what the image knows, never the GitHub head."""
+    from app.services import system_info
+
+    _seed("split@example.com", Role.SUPER_ADMIN)
+    _login(client, "split@example.com")
+
+    async def fake_remote(branch):
+        return {"sha": "e" * 40, "branch": "main", "date": "", "message": "remote head"}
+
+    monkeypatch.setattr("app.routers.admin.system.remote_commit_info", fake_remote)
+    monkeypatch.setattr(
+        system_info, "build_info",
+        lambda: {
+            "app_name": "MovieHub", "version": "0.1.0", "commit": "unknown",
+            "short_commit": "unknown", "branch": "unknown", "build_date": "unknown",
+            "environment": "test", "python": "3.12.0", "platform": "linux", "framework": "FastAPI",
+            "database": "SQLite", "server_time": None, "github_url": "https://github.com/ronitanmoy01/botweb",
+            "year": 2026,
+        },
+    )
+    html = client.get("/admin-panel/system/").text
+    assert "Git Commit SHA" in html and "unknown" in html
+    assert "eeeeeee" in html, "the GitHub card still shows the remote head"
+    assert "remote head" in html

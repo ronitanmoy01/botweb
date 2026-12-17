@@ -103,16 +103,15 @@ def _branch() -> str:
 
 
 def write_build_info() -> dict:
-    """Freeze the build's git facts into build_info.json before .git is stripped.
+    """Freeze what this image was built from into build_info.json.
 
-    Build platforms often drop .git from the build context, so the Dockerfile
-    passes GIT_COMMIT/GIT_BRANCH as build args; those win over .git.
+    Called by the Dockerfile before .git is deleted. If the build context has no
+    .git and no GIT_COMMIT, the commit is honestly unknown — the GitHub card on
+    the page covers the branch head separately.
     """
-    commit = _env("GIT_COMMIT") or _git_commit() or _UNKNOWN
-    branch = _env("GIT_BRANCH") or _git_branch() or _UNKNOWN
     data = {
-        "commit": commit,
-        "branch": branch,
+        "commit": _env("GIT_COMMIT") or _git_commit() or _UNKNOWN,
+        "branch": _env("GIT_BRANCH") or _git_branch() or _UNKNOWN,
         "built_at": _env("BUILD_DATE") or datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC"),
     }
     _BUILD_FILE.write_text(json.dumps(data), encoding="utf-8")
@@ -165,6 +164,7 @@ async def remote_commit_info(branch: str) -> dict:
         data = response.json()
         info = {
             "sha": str(data.get("sha") or ""),
+            "branch": branch,
             "date": str((data.get("commit") or {}).get("committer", {}).get("date") or ""),
             "message": str((data.get("commit") or {}).get("message") or "").splitlines()[0][:100],
         }

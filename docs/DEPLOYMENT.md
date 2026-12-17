@@ -194,6 +194,12 @@ COPY . .
 CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
+The build context must include `.git` (the repo `.dockerignore` does not exclude it):
+the image records its commit into `build_info.json` and then deletes `.git`, so the
+admin System Information page can show what is actually running. Platforms that hand
+the builder a source archive instead of a git checkout strip `.git`, and the page then
+reports the commit as `unknown` (the Dockerfile prints a warning during that build).
+
 `docker-compose.yml`:
 
 ```yaml

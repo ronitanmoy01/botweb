@@ -9,8 +9,7 @@
 
 {% block content %}
 {% set remote = info.remote or {} %}
-{% set commit_known = info.short_commit != 'unknown' %}
-{% set shown_commit = info.short_commit if commit_known else (remote.sha[:7] if remote.sha else 'unknown') %}
+{% set remote_short = remote.sha[:7] if remote.sha else 'unknown' %}
 <section class="mx-auto max-w-5xl">
   <div class="flex flex-wrap items-start justify-between gap-3">
     <div>
@@ -26,8 +25,8 @@
   <div class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
     {% for label, value in [
       ("Application Version", "v" ~ info.version),
-      ("Git Commit", shown_commit),
-      ("Git Branch", info.branch if info.branch != 'unknown' else 'main'),
+      ("Git Commit", info.short_commit),
+      ("Git Branch", info.branch),
       ("Build Date", info.build_date),
     ] %}
     <div class="rounded-lg border border-white/10 bg-card p-4">
@@ -43,8 +42,8 @@
       <div class="mt-3">
         {{ row("Application Name", info.app_name) }}
         {{ row("Version", info.version) }}
-        {{ row("Git Branch", info.branch if info.branch != 'unknown' else 'main') }}
-        {{ row("Git Commit SHA", info.commit if commit_known else (remote.sha or 'unknown'), mono=true) }}
+        {{ row("Git Branch", info.branch) }}
+        {{ row("Git Commit SHA", info.commit, mono=true) }}
         {{ row("Build Timestamp", info.build_date) }}
         {{ row("Environment", info.environment|title) }}
         {{ row("Python Version", info.python) }}
@@ -53,10 +52,10 @@
         {{ row("Platform", info.platform, mono=true) }}
         {{ row("Server Time", info.server_time|format_dt) }}
       </div>
-      {% if not commit_known and remote.sha %}
+      {% if info.short_commit == 'unknown' %}
       <p class="mt-3 rounded bg-yellow-500/10 px-3 py-2 text-xs text-yellow-400">
-        This image carries no build metadata, so the commit above is the current head of
-        <span class="font-mono">main</span> on GitHub, not necessarily the exact code running.
+        This image was built without git metadata, so the commit and branch are unknown.
+        See the GitHub Repository card for the branch head.
       </p>
       {% endif %}
     </div>
@@ -67,15 +66,15 @@
         <p class="mt-2 text-sm text-gray-400">{{ info.app_name }} — Movie Streaming Web App</p>
         <div class="mt-3">
           {{ row("Repository", info.github_url.removeprefix("https://github.com/"), mono=true) }}
-          {{ row("Branch", info.branch if info.branch != 'unknown' else 'main') }}
-          {{ row("Commit", shown_commit) }}
+          {{ row("Branch", remote.branch or "main") }}
+          {{ row("Commit", remote_short) }}
           {% if remote.message %}{{ row("Latest commit", remote.message) }}{% endif %}
         </div>
         <a href="{{ info.github_url }}" target="_blank" rel="noopener"
            class="mt-4 inline-block rounded-lg bg-accent/90 px-4 py-2 text-sm font-semibold hover:opacity-90">View Repository</a>
         <p class="mt-3 text-xs text-gray-500">
-          The running commit is the one this instance was built from. Comparing it to the latest
-          release needs an outbound GitHub call, which this page does not make.
+          The commit above is read from GitHub at page load (cached for 15 minutes), so it is the
+          branch head, not a release comparison.
         </p>
       </div>
 
@@ -90,7 +89,7 @@
         <p class="mt-3 text-sm text-gray-400">
           A modern movie streaming platform built with FastAPI, featuring a beautiful interface and powerful features.
         </p>
-        <p class="mt-3 font-mono text-xs text-gray-500">v{{ info.version }} · {{ shown_commit }} · {{ info.branch if info.branch != 'unknown' else 'main' }}</p>
+        <p class="mt-3 font-mono text-xs text-gray-500">v{{ info.version }} · {{ info.short_commit }} · {{ info.branch }}</p>
         <div class="mt-3 flex flex-wrap gap-3 text-xs">
           <a href="{{ info.github_url }}" target="_blank" rel="noopener" class="text-cyan-400 hover:underline">GitHub</a>
           <a href="{{ info.github_url }}/releases" target="_blank" rel="noopener" class="text-cyan-400 hover:underline">Releases</a>

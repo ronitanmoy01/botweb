@@ -14,11 +14,11 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 
-# Copy application code
+# Copy application code, including .git (.dockerignore does not exclude it) so the
+# build can record the commit. A build context without .git (e.g. a source archive)
+# cannot know its commit; warn loudly instead of silently shipping "unknown".
 COPY . .
-
-# Record what this image was built from (the System Information page reads it),
-# then drop .git so it never ships.
+RUN test -d .git || echo "WARNING: build context has no .git — build from a git clone so System Information can show the commit" >&2
 RUN uv run python -c "from app.services.system_info import write_build_info; write_build_info()" && rm -rf .git
 
 # Persist uploaded media outside the image layer
