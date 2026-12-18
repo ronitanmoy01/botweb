@@ -10,7 +10,7 @@
 - pwdlib (Argon2id) and itsdangerous for auth
 - aiosmtplib for async SMTP, background email worker
 - curl-cffi for IMDb scraping (sync, wrapped in `asyncio.to_thread`)
-- pytest with FastAPI `TestClient` (httpx transport), 224 tests (26 SSE + 24 social)
+- pytest with FastAPI `TestClient` (httpx transport), 264 tests (26 SSE + 26 social)
 - Dependency management: uv
 
 No Node, React, Django, or separate frontend build.
@@ -19,13 +19,17 @@ No Node, React, Django, or separate frontend build.
 
 ```
 app/
-  main.py                     App factory, middleware, router registration
+  main.py                     App factory, middleware, router registration, lifespan tasks
+  cli.py                      `moviehub` console entry (serve, --migrate)
+  version.py                  __version__
+  alembic.ini                 Alembic config (script_location = %(here)s/migrations)
   core/
-    config.py                 Settings (MOVIEHUB_* env), secret validation, timezone
+    config.py                 Settings (MOVIEHUB_* env), secret validation, zoneinfo timezone
     database.py               Async engine, SessionLocal, get_session dependency, Base
     templating.py             Jinja2 instance, filters, globals, meta_description helper
     security.py               Argon2 hasher, password_problem, login lockout, CSRF
     events.py                 EventDispatcher protocol, InMemoryDispatcher, publish_event(), format_sse(), prune_events()
+    turnstile.py              Cloudflare Turnstile server-side verification
   models/
     user.py                   User, Role enum, ADMIN_ROLES constant
     catalog.py                Movie, Series, Season, Episode, Genre, Category, Language, Country, Review, Comment, Favorite, Watchlist
@@ -37,29 +41,30 @@ app/
     analytics.py              View
     audit.py                  AuditLog
     site_settings.py          SiteSetting
-    friends.py                FriendRequest, Friendship, UserBlock
-    messaging.py              Conversation, ConversationMember, Message, MessageDeletion, Notification, UserReport
+    friends.py                FriendRequest, Friendship, UserBlock, UserPresence
+    messaging.py              Conversation, ConversationMember, Message, MessageDeletion, Notification, MessageReport, UserReport
     messages.py               MessageReaction, MessageEvent (outbox + SSE event-ID namespace)
   services/
     admin_log.py              log_action(session, actor, action, target, detail)
     analytics.py              is_bot(), record_view()
     avatar_service.py         validate_avatar_url(), get_gravatar_url(), get_dicebear_url(), get_default_avatar()
-    email.py                  render_email(), send_message()
-    email_worker.py           worker_loop() background task
+    email.py                  render_email(), send_message(), enqueue_email()
+    email_worker.py           worker_loop() background task, drain_once()
+    friends.py                send_request(), accept_request(), reject_request(), cancel_request(), remove_friend(), status_between()
     invitations.py            new_invite_code(), pay_pending_invite_rewards()
-    media.py                  slugify(), unique_slug(), safe_url()
+    media.py                  image_url(), slugify(), unique_slug()
+    messaging.py              get_or_create_conversation(), send_message(), load_history(), mark_read(), mute/unmute(), delete_for_me(), search_messages(), edit_message(), delete_message(), toggle_reaction(), message_payload()
+    notifications.py          create_notification(), unread_count(), mark_read(), mark_all_read()
     points.py                 credit(), charge(), reserve(), release(), can_invite(), level_for()
-    reputation.py             Leaderboard query helpers
+    presence.py               In-process presence registry + DB last_seen persistence + is_online_live() (90s TTL)
+    reports.py                create/review/dismiss report, audit via admin_log
+    reputation.py             Leaderboard and level helpers (current points_balance)
     site_settings.py          get_value(), set_value(), stored_overrides(), apply_live(), apply_stored()
+    social_permissions.py     can_view_member(), is_blocked(), can_message(), privacy_of()
+    system_info.py            Build/commit info for the admin System Information page
     tokens.py                 new_token(), consume_token()
     validation.py             valid_uuids()
     vault.py                  Vault link query helpers
-    social_permissions.py     can_view_member(), is_blocked(), can_message(), privacy_of()
-    friends.py                send_request(), accept_request(), reject_request(), cancel_request(), remove_friend(), status_between()
-    messaging.py              get_or_create_conversation(), send_message(), load_history(), mark_read(), mute/unmute(), delete_for_me(), search_messages(), edit_message(), delete_message(), toggle_reaction(), message_payload()
-    notifications.py          create_notification(), unread_count(), mark_read(), mark_all_read()
-    presence.py               In-process presence registry + DB last_seen persistence + is_online_live() (90s TTL)
-    reports.py                create/review/dismiss report, audit via admin_log
   dependencies/
     auth.py                   get_current_user(), require_roles(), get_csrf_token(), check_csrf()
   routers/
@@ -73,11 +78,12 @@ app/
       accounts.py             GET/POST /login/, /register/, /logout/
       email_verification.py   GET /verify-email/, POST /resend-verification/
       password_reset.py       GET/POST /forgot-password/, /reset-password/
-      profile.py              GET /profile/, /edit-profile/, POST /change-name/
+      profile.py              GET /profile/, /edit-profile/, POST /change-name/, /profile/avatar/
     member/
       community.py            GET/POST /contribute/, /my/invites/, /my/favorites/, /my/watchlist/
       features.py             GET/POST /movie/{slug}/favorite/, /series/{slug}/watchlist/, etc.
-      social.py               POST /movie/{slug}/review/, /series/{slug}/review/
+      points.py               GET /points/ (ledger history)
+      social.py               POST /movie/{slug}/review/, /series/{slug}/review/, rating delete
     community/
       leaderboard.py          GET /leaderboard/
       public_profile.py       GET /member/{name}/
@@ -102,30 +108,33 @@ app/
       moderation.py           GET/POST /admin-panel/moderation/ (reviews, comments)
       audit.py                GET /admin-panel/audit/ (audit log)
       analytics.py            GET /admin-panel/analytics/ (view counts)
-      social_moderation.py    GET/POST /admin-panel/social-reports/ (reported messages)
+      social_moderation.py    GET/POST /admin-panel/social/reports/ (reported messages and users)
+      system.py               GET /admin-panel/system/ (version, build info, environment)
   scripts/
     create_admin.py           CLI: create super_admin user
-    import_imdb.py            IMDb scraper (sync, curl-cffi), scrape(), save_title(), enrich_title()
+    import_imdb.py            IMDb import CLI; save_title(), enrich_title()
+    imdb_v2.py                Bundled IMDb GraphQL scraper (curl-cffi, sync)
     add_points.py             CLI: manual points adjustment
-templates/
-  base.html                   Shared layout (head, header, footer, flash messages, CSP meta)
-  errors/404.html
-  public/                     home.html, movies_list.html, movie_detail.html, series_list.html, series_detail.html, search.html, person.html, help.html
-  auth/                       login.html, register.html, profile.html, edit_profile.html, forgot_password.html, reset_password.html
-  member/                     contribute.html, invites.html, favorites.html, watchlist.html
-  community/                  leaderboard.html, member_profile.html, members.html, friends.html, friend_requests.html, blocked_users.html, social_settings.html, notifications.html
-  messaging/                  inbox.html, conversation.html, search.html
-  admin/                      base.html, dashboard.html, settings.html, mail_log.html, movies_list.html, movie_form.html, series_list.html, series_form.html, taxonomies.html, users.html, applications.html, contributions.html, vault.html, vault_titles.html, vault_title.html, moderation.html, audit.html, analytics.html, social_reports.html
-  admin/partials/             sidebar.html
-  components/                 header.html, footer.html
-  macros/                     avatar.html (user_avatar macro)
-  emails/                     verification.html, invitation.html, password_reset.html, test_email.html
-static/
-  css/app.css                 Minimal overrides (Tailwind CDN does the rest)
-  js/                         chat.js (EventSource + fetch client)
-migrations/                   Alembic (async env, metadata = Base.metadata), 21 revisions
-tests/                        conftest.py (temp DB, test client), test_*.py (224 tests: 23 files, 26 SSE)
-docs/                         This file, PRD.md, DATABASE_SCHEMA.md, DESIGN_SYSTEM.md, IMPLEMENTATION_PLAN.md, TESTING.md
+    seed_taxonomies.py        CLI: seed default genres/categories/languages/countries
+  templates/
+    base.html                 Shared layout (head, header, footer, flash messages, CSP meta)
+    errors/404.html
+    public/                   home, movies_list, movie_detail, series_list, series_detail, search, person_detail, help, leaderboard, member_profile, taxonomy_list, exclusive, placeholder, _search_results
+    auth/                     login, register, register_closed, application_pending, profile, edit_profile, forgot_password, reset_password, verification_pending, verification_done
+    member/                   contribute, contributions, invites, invite_created, favorites, watchlist, points
+    community/                members, friends, friend_requests, blocked_users, social_settings, settings_hub, notifications
+    messaging/                inbox, conversation, search, partials/message_list
+    admin/                    base, dashboard, settings, mail_log, movies_list, movie_form, series_list, series_form, taxonomies, users, applications, contributions, vault, vault_titles, vault_title, moderation, moderation_approved, audit, analytics, social_reports, system_info, partials/sidebar
+    components/               header, footer, social, vault, form_errors
+    macros/                   avatar.html (user_avatar macro)
+    emails/                   base + email_verification, invitation, password_reset, password_changed, test_email (HTML + TXT)
+  static/
+    css/app.css               Two global overrides (smooth scroll, hide disclosure marker)
+    js/chat.js                EventSource + fetch client
+    images/imdb-link.png
+  migrations/                 Alembic (async env, metadata = Base.metadata), 21 revisions
+tests/                        conftest.py (temp DB, isolation), 24 test_*.py files (264 tests, 26 SSE), _probe_social_routes.py
+docs/                         This file, PRD.md, DATABASE_SCHEMA.md, DESIGN_SYSTEM.md, IMPLEMENTATION_PLAN.md, TESTING.md, DEPLOYMENT.md, PROJECT_COMPLETE.md
 ```
 
 ## Configuration
@@ -139,14 +148,15 @@ All settings via `MOVIEHUB_*` env vars, loaded by `pydantic-settings`. DB-persis
 | `MOVIEHUB_DATABASE_URL` | `sqlite+aiosqlite:///moviehub.db` | Use `postgresql+asyncpg://...` in production |
 | `MOVIEHUB_SITE_NAME` | `MovieHub` | Overridable in `/admin-panel/settings/` |
 | `MOVIEHUB_APP_BASE_URL` | `http://localhost:8000` | Base URL for email links (never derived from request Host header) |
-| `MOVIEHUB_TIMEZONE` | `UTC` | Display timezone (pytz name, e.g. `Asia/Dhaka`) |
+| `MOVIEHUB_TIMEZONE` | `UTC` | Display timezone (IANA name, e.g. `Asia/Dhaka`; rendered via `zoneinfo`) |
 | `MOVIEHUB_REGISTRATION_MODE` | `invite_only` | `invite_only` or `public` |
 | `MOVIEHUB_REQUIRE_EMAIL_VERIFICATION` | `True` | Defer referral rewards until verified |
-| `MOVIEHUB_POINTS_PER_APPROVED_CONTRIBUTION` | `25` | Reward for approved vault link |
+| `MOVIEHUB_POINTS_PER_VAULT_LINK` | `25` | Reward per approved vault link (IMDb links earn 0) |
+| `MOVIEHUB_POINTS_PER_APPROVED_TITLE` | `50` | Reward when a submitted title is approved and published |
 | `MOVIEHUB_POINTS_PER_INVITED_MEMBER` | `1000` | Cost to send invite |
+| `MOVIEHUB_POINTS_PER_VERIFIED_REFERRAL` | `0` | Inviter bonus after the invitee verifies email |
 | `MOVIEHUB_POINTS_PER_NAME_CHANGE` | `0` | Cost to change display name (0 = free) |
 | `MOVIEHUB_INVITATION_EXPIRY_HOURS` | `72` | Invite link lifetime |
-| `MOVIEHUB_MAX_UPLOAD_BYTES` | `10485760` | 10 MiB upload limit |
 | `MOVIEHUB_MAIL_ENABLED` | `False` | Enable email sending |
 | `MOVIEHUB_SMTP_HOST` | `smtp.gmail.com` | |
 | `MOVIEHUB_SMTP_PORT` | `587` | |
@@ -155,9 +165,9 @@ All settings via `MOVIEHUB_*` env vars, loaded by `pydantic-settings`. DB-persis
 | `MOVIEHUB_SMTP_USE_TLS` | `True` | STARTTLS on port 587 |
 | `MOVIEHUB_SMTP_USE_SSL` | `False` | True for port 465, False for STARTTLS 587 |
 | `MOVIEHUB_SMTP_TIMEOUT` | `20` | Seconds |
-| `MOVIEHUB_MAIL_FROM_ADDRESS` | `noreply@example.com` | |
+| `MOVIEHUB_MAIL_FROM_ADDRESS` | `""` | Sender address; required before mail can send |
 | `MOVIEHUB_MAIL_FROM_NAME` | `MovieHub` | |
-| `MOVIEHUB_SUPPORT_EMAIL` | `support@example.com` | Help page contact link |
+| `MOVIEHUB_SUPPORT_EMAIL` | `""` | Help page contact link; falls back to `MAIL_FROM_ADDRESS` |
 | `MOVIEHUB_PASSWORD_RESET_TOKEN_EXPIRE_MINUTES` | `30` | Reset link lifetime |
 | `MOVIEHUB_EMAIL_VERIFICATION_TOKEN_EXPIRE_HOURS` | `24` | Verification link lifetime |
 | `MOVIEHUB_EMAIL_MAX_RETRIES` | `3` | Max delivery attempts per message |
@@ -168,9 +178,9 @@ All settings via `MOVIEHUB_*` env vars, loaded by `pydantic-settings`. DB-persis
 
 ## Authentication & Sessions
 
-- **Password hashing:** Argon2id via `pwdlib` (time cost 2, memory cost 19456 KiB, parallelism 1)
-- **Sessions:** Starlette `SessionMiddleware`, HttpOnly, SameSite=Lax, 14-day max age, HTTPS-only in production, secret key from `MOVIEHUB_SECRET_KEY`
-- **CSRF:** `itsdangerous` token in session, validated on every POST via `check_csrf()`
+- **Password hashing:** Argon2id via `pwdlib`'s recommended configuration
+- **Sessions:** Starlette `SessionMiddleware` (itsdangerous-signed cookie), HttpOnly, SameSite=Lax, 14-day max age, HTTPS-only in production, secret key from `MOVIEHUB_SECRET_KEY`
+- **CSRF:** random token stored in the session, compared in constant time on every POST via `check_csrf()`
 - **Login lockout:** 5 failed attempts (per email) → 15-minute lockout, tracked in-memory
 - **Role checks:** `require_roles(Role.ADMIN)` dependency, 403 on unauthorized
 - **Global user injection:** `get_current_user()` runs on every request, sets `request.state.current_user`, available in templates as `current_user`
@@ -180,7 +190,7 @@ All settings via `MOVIEHUB_*` env vars, loaded by `pydantic-settings`. DB-persis
 Applied via `app.main` middleware:
 
 ```
-Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https:; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
 X-Content-Type-Options: nosniff
 X-Frame-Options: DENY
 Referrer-Policy: strict-origin-when-cross-origin
@@ -195,42 +205,42 @@ Strict-Transport-Security: max-age=31536000; includeSubDomains (production only)
 - **Engine:** `create_async_engine()` with SQLite (dev/test) or PostgreSQL (production)
 - **Sessions:** `AsyncSession` via `SessionLocal()` async context manager
 - **Dependency injection:** `get_session()` yields a session, commits on success, rolls back on exception
-- **Migrations:** Alembic async env, `Base.metadata` target, `upgrade head` on deploy
+- **Migrations:** Alembic async env, `Base.metadata` target, `uv run alembic -c app/alembic.ini upgrade head` on deploy (or `moviehub --migrate`)
 - **No `create_all`:** Schema changes go through Alembic only
 - **Connection health:** `/healthz` runs `SELECT 1`, returns 503 if DB unreachable
 
 ## Email System
 
-- **Worker:** Background `asyncio.Task` started at app startup, polls `email_outbox` every 10s
-- **Queue:** `EmailOutbox` table, status=`pending`/`sent`/`failed`
-- **Retry:** Exponential backoff (10s, 30s, 90s, 270s, 810s), max 5 attempts, then gives up
-- **Templates:** Jinja2 HTML+text pairs in `templates/emails/`, `render_email(template_name, context)`
-- **Deduplication:** `dedupe_key` (template+recipient hash) prevents duplicate sends
-- **Graceful shutdown:** Worker drains queue for up to 30s on app shutdown
+- **Worker:** Background `asyncio.Task` started at app startup when mail is enabled and configured, polls `email_outbox` every 10s and drains 10 jobs at a time
+- **Queue:** `EmailOutbox` table, status=`pending`/`processing`/`sent`/`failed`; PostgreSQL claims rows with `FOR UPDATE SKIP LOCKED`, SQLite flips status
+- **Retry:** Backoff of 1, 2, then 4 minutes; max attempts from `MOVIEHUB_EMAIL_MAX_RETRIES` (default 3); recipient refusals fail permanently; jobs stuck in `processing` for 10+ minutes are re-queued
+- **Templates:** Jinja2 HTML + optional TXT pairs in `app/templates/emails/`, `render_email(template_name, context)`
+- **Deduplication:** caller-supplied `dedupe_key` prevents duplicate sends
+- **Graceful shutdown:** Shutdown waits up to 30s for the worker task to stop
 
 **SMTP config:** Editable in `/admin-panel/settings/`, applied live (no restart). Test-send action on the same page.
 
 ## IMDb Scraper
 
-- **Script:** `app/scripts/import_imdb.py`, entry point `scrape(url)` → dict
+- **Script:** `app/scripts/import_imdb.py`, using the bundled `app/scripts/imdb_v2.py` GraphQL scraper (`get_title_details(url)`)
 - **Sync implementation:** Uses `curl-cffi` for TLS fingerprinting (bypasses Cloudflare)
-- **FastAPI integration:** `await asyncio.to_thread(scrape, url)` to avoid blocking event loop
+- **FastAPI integration:** `await asyncio.to_thread(v2.get_title_details, url)` in the admin import routes; the contribute flow calls `enrich_title()`
 - **Fallback:** Scrape failure (network, parsing) falls back to manual form fields, never 500s the submission
-- **Metadata:** Title, year, rating, votes, metascore, runtime, poster, description, directors, writers, actors, awards, box office
-- **Data transformation:** `save_title(session, data, kind)` creates Movie/Series row + taxonomies, returns ID
+- **Metadata:** Title, year, rating, votes, metascore, runtime, poster URL, description, directors, writers, actors, awards, box office
+- **Data transformation:** `save_title(session, data)` creates a published Movie/Series row + taxonomies; `enrich_title(session, item, data)` fills an existing pending title and keeps its status
 
 ## Points System
 
 - **Ledger:** Immutable `points_ledger` table, every row is a transaction (credit or charge)
-- **Balance tracking:** `users.points_balance` (available), `points_reserved` (held), `points_lifetime` (total earned, leaderboard sort)
+- **Balance tracking:** `users.points_balance` (available), `points_reserved` (held). There is no lifetime column; `c9d0e1f2a3b4` dropped it
 - **Idempotency:** Every transaction has a unique `idempotency_key`, retries deduplicated
 - **Operations:**
   - `credit(user, amount, reason, key)` — add points, log entry
   - `charge(user, amount, reason, key)` — subtract, fail if balance insufficient
   - `reserve(user, amount, key)` — hold points (invites), released or forfeited later
   - `release(user, amount, key)` — convert reserved → available
-- **Reasons enum:** `contribution_approved`, `invitee_joined`, `name_change`
-- **Leaderboard:** `ORDER BY points_lifetime DESC`, shows all roles (admins visible)
+- **Reasons enum:** `invitation_charge`, `invitation_refund`, `invitee_joined`, `contribution_reward`, `name_change`, `manual_adjustment`
+- **Leaderboard:** `ORDER BY points_balance DESC, created_at ASC`, shows all roles (admins visible). Levels are derived from the current balance too
 
 ## Vault System
 
@@ -325,16 +335,16 @@ Friends, member discovery, one-to-one private messaging, notifications, presence
 | `POST /api/messages/edit` | `message_id`, `content` | author only, any time while not deleted |
 | `POST /api/messages/delete` | `message_id`, `scope` (`me`/`everyone`) | `me` → `MessageDeletion`; `everyone` → `deleted_for_all_at` (author only) |
 | `POST /api/messages/reactions` | `message_id`, `emoji`, `action` (`add`/`remove`) | allowlisted emoji (`REACTION_EMOJIS`) |
-| `POST /api/messages/typing` | `conversation_id`, `typing` | throttled 2s, ephemeral |
+| `POST /api/messages/typing` | `conversation_id`, `typing` | throttled 1.5s, ephemeral |
 | `POST /api/messages/read` | `conversation_id`, `message_id` | advance cursor, publish `message.read` to sender |
 | `POST /api/messages/presence` | — | refresh `last_seen_at` (throttled) |
 | `POST /api/messages/sync` | `conversation_id`, `before?` | JSON history for reconnect catch-up |
 
-Rate limits: typing 2s per user; sends capped at 30 per 60s per user. Typing and presence are never written to Postgres (only the presence transition and the throttled `last_seen_at`).
+Rate limits: typing 1.5s per user; sends capped at 30 per 60s per user. Typing and presence are never written to Postgres (only the presence transition and the throttled `last_seen_at`).
 
 **Presence.** Online iff the user has a live dispatcher connection **or** `last_seen_at` is within `PRESENCE_GRACE_SECONDS = 90` (`presence.is_online_live`). A crashed process therefore cannot leave a user "online" forever — the old `is_online` flag alone did.
 
-**Client** (`static/js/chat.js`, loaded from `templates/base.html`): native `EventSource('/api/events/stream')` — the browser owns reconnect and `Last-Event-ID`, so replay is automatic. De-duplicates by event id and by rendered `data-message-id`; all mutations use `fetch()` with the CSRF token from `<meta name="csrf-token">`; each tab keeps its own stream, so every tab receives every event directly; on reconnect it calls `POST /api/messages/sync`; `401` shows a session-expired banner; browser notifications fire on `notification.new` when the tab is hidden. **No WebSocket API is used anywhere.**
+**Client** (`app/static/js/chat.js`, loaded from `app/templates/base.html`): native `EventSource('/api/events/stream')` — the browser owns reconnect and `Last-Event-ID`, so replay is automatic. De-duplicates by event id and by rendered `data-message-id`; all mutations use `fetch()` with the CSRF token from `<meta name="csrf-token">`; each tab keeps its own stream, so every tab receives every event directly; on reconnect it calls `POST /api/messages/sync`; `401` shows a session-expired banner; browser notifications fire on `notification.new` when the tab is hidden. **No WebSocket API is used anywhere.**
 
 ### Social security
 
@@ -373,7 +383,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 ## Timezone Handling
 
 - **Storage:** All `DATETIME` columns are naive UTC (no tzinfo)
-- **Display:** `local_dt` Jinja filter converts to `Settings.local_zone` (pytz timezone from `MOVIEHUB_TIMEZONE`)
+- **Display:** `local_dt` Jinja filter converts to `Settings.local_zone` (IANA timezone from `MOVIEHUB_TIMEZONE`, resolved with `zoneinfo`; falls back to UTC if invalid)
 - **Email timestamps:** `format_local_dt(value, fmt)` for email templates
 - **Admin override:** Site timezone configurable via env var, affects all dates on public pages
 
@@ -387,7 +397,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 
 ## Admin Panel
 
-- **Access:** `require_roles(Role.ADMIN | Role.SUPER_ADMIN | Role.EDITOR)` on all admin routes
+- **Access:** each route calls `require_roles(...)`. Most admin pages use `ADMIN_ROLES` (admin/super_admin); vault and contributions also allow editor. System settings, mail log, audit, and system information are super_admin only.
 - **Sections:**
   - Dashboard: stats cards (movies, series, users, pending counts), recent activity
   - System settings: site, points, email config (one unified page)
@@ -401,6 +411,8 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
   - Mail log: email outbox history (sent/failed/pending)
   - Audit: immutable log of all admin actions
   - Analytics: view counts per title, visitor tracking
+  - Social moderation: reported messages and user profiles at `/admin-panel/social/reports/`
+  - System information: version, build/commit info, environment (`/admin-panel/system/`, super admin only)
 - **Sidebar:** Two-level nav (desktop + mobile), active state via `path.startswith()` with `exact=true` for Dashboard
 
 ## Testing
@@ -409,29 +421,31 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 - **DB isolation:** Each test gets a temp SQLite file, schema created via `Base.metadata.create_all()`, cleaned up after
 - **Test client:** FastAPI `TestClient` (httpx transport), `with TestClient(app) as client:`
 - **Factories:** Seed helpers in conftest (`_seed_user()`, `_seed_movie()`, etc.)
-- **Coverage:** 224 tests (26 SSE), ~85% line coverage (run `pytest --cov=app`)
+- **Coverage:** 264 tests (26 SSE, 26 social), no coverage gate configured (`pytest-cov` is not a project dependency)
 - **Test categories:**
-  - `test_foundation.py`: healthz, homepage, 404
-  - `test_auth.py`: login, register, logout, CSRF, password reset, email verification, settings save
-  - `test_catalog.py`: movie/series CRUD, search, filters, IMDb import
-  - `test_vault.py`: contribute flow, moderation, auto-approve, min-2-links rule
-  - `test_points.py`: credit, charge, reserve, idempotency
-  - `test_profile_dashboard.py`: sidebar active state, profile display
-  - `test_admin_essentials.py`: admin dashboard, role gates
-  - `test_uploads.py`: poster/backdrop upload
+  - `test_foundation.py`, `test_foundation_fixes.py`: healthz, homepage, 404, regression fixes
+  - `test_auth.py`, `test_password_reset.py`: login, register, logout, CSRF, password reset, email verification, settings save
+  - `test_catalog.py`, `test_search.py`, `test_import_imdb_route.py`: movie/series CRUD, search, filters, IMDb import
+  - `test_vault.py`: contribute flow, moderation, auto-approve, min-2-links rule (largest suite, 52)
+  - `test_points.py`, `test_add_points.py`: credit, charge, reserve, idempotency, manual credit script
+  - `test_profile_dashboard.py`, `test_admin_essentials.py`, `test_admin_dashboard_links.py`, `test_admin_system_info.py`: profile, sidebar active state, admin dashboard, role gates, build info
+  - `test_uploads.py`: external image URL validation, admin poster/backdrop links, admin vault link editing
+  - `test_avatar.py`: avatar URL validation, Gravatar/DiceBear helpers, save/reset, header/profile rendering
   - `test_timezone.py`: local_dt filter, email timestamp formatting
   - `test_security_fixes.py`: CSRF, login lockout, password validation
+  - `test_header.py`: header rendering and navigation
   - `test_social_friends.py`: send/accept/reject/cancel/remove requests, block/unblock, reciprocal handling
   - `test_social_messaging.py`: send message, load history, mark read, mute/unmute, delete-for-me, search, privacy gates
   - `test_social_pages.py`: members directory, friends list, inbox, conversation, notifications, social settings
-  - `test_social_reports.py`: report message, admin moderation, audit
+  - `test_social_reports.py`: report message/user, admin moderation, audit
+  - `test_sse_events.py`: SSE auth, replay, dedupe, typing/presence, receipts, reactions, edit/delete, CSRF, multi-tab (26)
 
 ## Deployment Considerations
 
 - **Database:** PostgreSQL 14+ (Neon, Supabase, AWS RDS)
-- **Migrations:** `alembic upgrade head` on every deploy
-- **Static files:** Mount `/static` and `/uploads` via Starlette, or serve via CDN (Cloudflare, S3+CloudFront)
-- **Email worker + SSE dispatcher:** Both run in-process. **Run one app process** for single-server deployments. Multi-worker setups require a Redis Pub/Sub `EventDispatcher` (the seam already exists) and `SELECT … FOR UPDATE SKIP LOCKED` for email claiming. The reverse proxy must disable buffering for `text/event-stream` (`proxy_buffering off`, `proxy_http_version 1.1`, long `proxy_read_timeout`).
+- **Migrations:** `uv run alembic -c app/alembic.ini upgrade head` on every deploy (or `moviehub --migrate`)
+- **Static files:** Mounted at `/static` from `app/static`; serve via CDN in front if desired
+- **Email worker + SSE dispatcher:** Both run in-process. **Run one app process** for single-server deployments. Email claiming already uses `SELECT … FOR UPDATE SKIP LOCKED` on PostgreSQL, but a multi-worker SSE deploy still needs a Redis Pub/Sub `EventDispatcher` (the seam exists). The reverse proxy must disable buffering for `text/event-stream` (`proxy_buffering off`, `proxy_http_version 1.1`, long `proxy_read_timeout`).
 - **Secret key:** Generate via `python -c "import secrets; print(secrets.token_urlsafe(32))"`, set `MOVIEHUB_SECRET_KEY`
 - **HTTPS:** Reverse proxy (Caddy, Nginx) handles TLS, app sets `https_only=True` in production
 - **Health check:** `/healthz` endpoint for orchestrator liveness probe
@@ -451,7 +465,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 ## Open Decisions
 
 1. **Content rights:** Vault links must point to authorized, public-domain, or licensed content
-2. **Hosting target:** Render (easiest), PythonAnywhere (cheap), VPS (control) → affects upload storage strategy
+2. **Hosting target:** Render (easiest), PythonAnywhere (cheap), VPS (control)
 3. **Redis caching:** Add when page load times exceed 2s or DB queries slow down
 4. **TMDB API:** Alternative to IMDb scraping if Cloudflare blocks curl-cffi
 

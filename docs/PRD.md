@@ -1,6 +1,6 @@
 # MovieHub — Product Requirements
 
-**Status:** Implemented — all planned phases complete, 224 tests passing  
+**Status:** Implemented — all planned phases complete, 264 tests passing  
 **Last updated:** December 2026
 
 ## Overview
@@ -50,7 +50,7 @@ Existing streaming platforms lack:
 ### 4. Points & Reputation
 - Ledger-based points system with idempotency (no double-credits)
 - Sources: approved contributions, name changes (cost), invites (cost + reward)
-- Leaderboard: all roles visible, sorted by lifetime points
+- Leaderboard: all roles visible, sorted by current points balance
 - Points balance shown on profile and leaderboard
 
 ### 5. Member Features
@@ -73,7 +73,7 @@ Existing streaming platforms lack:
 - **Analytics**: views tracking per title
 
 ### 7. Email System
-- **Worker**: background async SMTP sender with retry (max 5 attempts)
+- **Worker**: background async SMTP sender with retry (3 attempts by default, `MOVIEHUB_EMAIL_MAX_RETRIES`)
 - **Templates**: verification, password reset, invitation, test email
 - **Outbox**: DB-persisted queue with status (pending/sent/failed)
 - **Configuration**: mail-enabled flag, SMTP host/port/username/password, use-SSL, from-address, from-name, support-email (all editable in System settings)
@@ -153,7 +153,7 @@ Existing streaming platforms lack:
 ## Open Questions
 
 1. **Content rights**: Site operates only with authorized, public-domain, or permitted media links — confirm before importing real content.
-2. **Hosting target**: Render, PythonAnywhere, VPS decides whether uploads go to disk or Cloudflare R2.
+2. **Hosting target**: Render, PythonAnywhere, or VPS.
 3. **Redis caching**: needed immediately, or wait until traffic justifies it?
 4. **TMDB API**: will an API key be provided, or is IMDb scraping sufficient?
 

@@ -1,10 +1,10 @@
 # MovieHub — Database Schema
 
 **Last updated:** December 2026  
-**Migration head:** `e2d4c8f7a1b3e5d9` | **Tests:** 224 passing
+**Migration head:** `e2d4c8f7a1b3e5d9` | **Tests:** 264 passing
 
-All tables use:
-- `CHAR(32)` for IDs (lowercase hex UUIDs without hyphens)
+All tables generally use:
+- `CHAR(32)` for IDs (lowercase hex UUIDs without hyphens) — exceptions: `message_events.id` is an autoincrement `INTEGER`, `site_settings.key` is the `VARCHAR(64)` PK, and `conversation_members`/`message_deletions` use composite primary keys
 - `DATETIME` for timestamps (naive UTC in DB, converted to display timezone in templates)
 - `VARCHAR(320)` for email addresses (RFC 5321 max)
 - `is_active`/`is_approved`/`is_featured` flags default `False`
@@ -25,7 +25,6 @@ Member accounts, roles, points ledger balance.
 | email_verified_at | DATETIME | NULL | NULL = unverified |
 | points_balance | INTEGER | NN, default 0 | Available points |
 | points_reserved | INTEGER | NN, default 0 | Held (invites not yet joined) |
-| points_lifetime | INTEGER | NN, default 0 | Total earned (leaderboard sort) |
 | can_auto_approve | BOOLEAN | NN, default False | Bypass vault moderation |
 | avatar_url | VARCHAR(2048) | NULL | External HTTPS avatar URL (no local storage) |
 | avatar_source | VARCHAR(32) | NULL | custom_url / gravatar / dicebear / google |
@@ -33,7 +32,7 @@ Member accounts, roles, points ledger balance.
 | created_at | DATETIME | NN | |
 | updated_at | DATETIME | NN | |
 
-**Indexes:** email (unique), role, is_active, points_lifetime (leaderboard)
+**Indexes:** email (unique). Other tables index their FKs and common filters as noted below.
 
 ---
 
@@ -59,8 +58,8 @@ Movie catalog with IMDb metadata.
 | age_rating | VARCHAR(16) | NN, default '' | PG, PG-13, R, etc. |
 | short_description | VARCHAR(500) | NN, default '' | One-line tagline |
 | description | TEXT | NN, default '' | Full plot |
-| poster_path | VARCHAR(255) | NULL | Relative or IMDb URL |
-| backdrop_path | VARCHAR(255) | NULL | Relative or IMDb URL |
+| poster_path | VARCHAR(255) | NULL | External HTTPS image URL |
+| backdrop_path | VARCHAR(255) | NULL | External HTTPS image URL |
 | trailer_url | VARCHAR(500) | NULL | YouTube embed |
 | status | VARCHAR(16) | NN, default 'draft' | draft/published/archived |
 | is_featured | BOOLEAN | NN, default False | Homepage hero |
@@ -385,7 +384,7 @@ The transactional outbox and the single SSE event-ID namespace. One row per **re
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
 | id | INTEGER | PK, autoincrement | this is the SSE `id:` value |
-| kind | VARCHAR(32) | NN | message.new / message.ack / message.edit / message.deleted / message.reaction / message.read / message.delivered / notification.new / friend.request / friend.accepted |
+| kind | VARCHAR(32) | NN | message.new / message.ack / message.edit / message.deleted / message.reaction / message.read / message.delivered |
 | dedupe_key | VARCHAR(191) | UNIQUE, NN, indexed | prevents double-publish on retries |
 | recipient_id | CHAR(32) | FK(users), NN, indexed | CASCADE |
 | conversation_id | CHAR(32) | FK(conversations), NULL, indexed | CASCADE |
@@ -463,7 +462,7 @@ Member reviews (rating + text), admin-moderated.
 | user_id | CHAR(32) | FK(users), NN | CASCADE on delete |
 | movie_id | CHAR(32) | FK(movies), NULL | CASCADE on delete (exactly one of movie/series set) |
 | series_id | CHAR(32) | FK(series), NULL | CASCADE on delete |
-| rating | FLOAT | NN | 1–10 |
+| rating | FLOAT | NN | 10–100 (community rating scale) |
 | title | VARCHAR(200) | NN | Review headline |
 | content | TEXT | NN | Full review text |
 | is_approved | BOOLEAN | NN, default False | Admin moderation |
@@ -516,15 +515,17 @@ Key-value store for runtime-editable settings (site name, points values, SMTP co
 
 | Column | Type | Constraints | Notes |
 |--------|------|-------------|-------|
-| key | VARCHAR(64) | PK | registration_mode, points_per_approved_contribution, etc. |
+| key | VARCHAR(64) | PK | registration_mode, points_per_vault_link, etc. |
 | value | VARCHAR(500) | NN | Stringified (bool="true"/"false", int=decimal) |
 | updated_at | DATETIME | NN | |
 
 **Keys in use:**
 - `registration_mode` (public/invite_only)
 - `require_email_verification` (true/false)
-- `points_per_approved_contribution` (int)
+- `points_per_vault_link` (int)
+- `points_per_approved_title` (int)
 - `points_per_invited_member` (int)
+- `points_per_verified_referral` (int)
 - `points_per_name_change` (int)
 - `invitation_expiry_hours` (int)
 - `min_password_length` (int)
@@ -544,14 +545,14 @@ Outgoing email queue (processed by background worker).
 | id | CHAR(32) | PK | |
 | recipient | VARCHAR(320) | NN | |
 | subject | VARCHAR(255) | NN | |
-| template_name | VARCHAR(100) | NN | verification, invitation, password_reset, test_email |
+| template_name | VARCHAR(100) | NN | email_verification, invitation, password_reset, password_changed, test_email |
 | template_data | TEXT | NN | JSON blob for Jinja |
-| status | VARCHAR(16) | NN, default 'pending' | pending/sent/failed |
+| status | VARCHAR(16) | NN, default 'pending' | pending/processing/sent/failed |
 | attempt_count | INTEGER | NN, default 0 | Retry counter |
-| max_attempts | INTEGER | NN, default 5 | Gives up after this |
+| max_attempts | INTEGER | NN, default 3 | Gives up after this (from MOVIEHUB_EMAIL_MAX_RETRIES) |
 | last_error | TEXT | NN, default '' | Exception message |
 | next_retry_at | DATETIME | NULL | Exponential backoff |
-| dedupe_key | VARCHAR(191) | NULL | Unique per template+recipient combo |
+| dedupe_key | VARCHAR(191) | NULL | Caller-supplied idempotency key (unique) |
 | created_at | DATETIME | NN | |
 | sent_at | DATETIME | NULL | |
 
@@ -576,7 +577,7 @@ One-time tokens for email verification (24h expiry).
 ---
 
 ### password_reset_tokens
-One-time tokens for password reset (1h expiry).
+One-time tokens for password reset (30 minutes by default, `MOVIEHUB_PASSWORD_RESET_TOKEN_EXPIRE_MINUTES`).
 
 Schema identical to `email_verification_tokens`.
 

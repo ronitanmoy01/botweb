@@ -4,31 +4,32 @@
 
 ## Philosophy
 
-MovieHub uses a dark, cinematic aesthetic with subtle depth and clear hierarchy. Tailwind CSS (CDN) provides utility classes; `static/css/app.css` holds minimal custom overrides. No component library, no build step.
+MovieHub uses a dark, cinematic aesthetic with subtle depth and clear hierarchy. Tailwind CSS (CDN) provides utility classes; `app/static/css/app.css` holds only a couple of global overrides. No component library, no build step.
 
 ## Color Palette
 
-Defined as CSS custom properties in `static/css/app.css` and mapped to Tailwind theme tokens in `<head>`:
+Defined in the Tailwind CDN config in `app/templates/base.html`:
 
-```css
---color-bg:        #0a0a0c;  /* page background */
---color-surface:   #14141a;  /* cards, panels */
---color-raise:     #1e1e26;  /* hover, active states */
---color-border:    #2a2a35;  /* subtle borders */
---color-text:      #e5e5e7;  /* primary text */
---color-muted:     #9ca3af;  /* secondary text */
---color-accent:    #f59e0b;  /* amber — CTAs, highlights */
---color-success:   #10b981;  /* green — approved, verified */
---color-warning:   #f59e0b;  /* amber — pending, unverified */
---color-danger:    #ef4444;  /* red — failed, rejected */
+```js
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        ink: "#0F1015",      // page background
+        surface: "#181A22",  // cards, panels
+        card: "#20232D",     // raised cards
+        accent: "#E50914",   // CTAs, highlights, links
+      }
+    }
+  }
+};
 ```
 
 **Usage:**
-- Background: `bg-bg` on `<body>`
-- Cards: `bg-surface`, `border border-white/10`
-- Hover: `hover:bg-raise`
+- Background: `bg-ink` on `<body>`
+- Cards/panels: `bg-surface`, `bg-card`
 - Text: `text-white` (primary), `text-gray-400` (secondary), `text-accent` (links)
-- Badges: `bg-{color}-500/20 text-{color}-400` (translucent background, bright text)
+- Badges and statuses: standard Tailwind palette (`bg-{color}-500/20 text-{color}-400`)
 
 ## Typography
 
@@ -38,7 +39,7 @@ font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helve
 ```
 
 **Scale:**
-- Page heading: `text-3xl font-bold` (48px)
+- Page heading: `text-3xl font-bold` (30px)
 - Section heading: `text-lg font-medium` (18px)
 - Body: `text-sm` (14px)
 - Small: `text-xs` (12px)
@@ -268,6 +269,8 @@ Tailwind's default scale (4px increments):
 <p class="px-3 pt-5 pb-1 text-xs font-medium text-gray-600">Section</p>
 ```
 
+> Note: `bg-raise` is used by the dashboard and sidebar templates, but `raise` is not currently defined in the Tailwind config, so it renders as a no-op.
+
 ### Vault Links (Click-to-Reveal)
 
 ```html
@@ -421,87 +424,40 @@ Simple, one-line message. No illustrations.
 
 ## CSS Architecture
 
-**`static/css/app.css` (70 lines):**
-- CSS custom properties (colors)
-- Base resets (`*, body, a`)
-- Utility overrides (`.line-clamp-3`)
-- No component classes (everything via Tailwind utilities)
+**`app/static/css/app.css` (8 lines):**
+- Smooth scrolling on `html`
+- Hides the native `<details>` disclosure marker on the mobile menu
+- No component classes; everything else is Tailwind utilities
 
-**Tailwind CDN script in `<head>`:**
-```html
-<script src="https://cdn.tailwindcss.com"></script>
-<script>
-  tailwind.config = {
-    theme: {
-      extend: {
-        colors: {
-          bg: 'var(--color-bg)',
-          surface: 'var(--color-surface)',
-          raise: 'var(--color-raise)',
-          card: 'var(--color-surface)',
-          accent: 'var(--color-accent)',
-        }
-      }
-    }
-  }
-</script>
-```
+**Tailwind CDN config in `app/templates/base.html`:** see Color Palette above.
 
-**Production:** Compile Tailwind via standalone CLI (no Node), vendor HTMX with SRI hash, inline critical CSS.
+**Production:** Compile Tailwind via the standalone CLI (no Node), vendor HTMX with an SRI hash, inline critical CSS.
 
 ## Component Inventory
 
 | Component | Template | Purpose |
 |-----------|----------|---------|
-| Header | `components/header.html` | Navigation, search, user menu |
-| Footer | `components/footer.html` | Links, copyright, legal |
-| Sidebar | `admin/partials/sidebar.html` | Admin nav (desktop + mobile) |
-| Flash message | `base.html` (inline) | Success/error/notification banner |
-| Stat card | `admin/dashboard.html` | Numbers, quick metrics |
-| Form card | `admin/settings.html` | Grouped form sections |
-| Table | `admin/mail_log.html`, others | Tabular data |
+| Header | `app/templates/components/header.html` | Navigation, search, user menu |
+| Footer | `app/templates/components/footer.html` | Links, copyright, legal |
+| Sidebar | `app/templates/admin/partials/sidebar.html` | Admin nav (desktop + mobile) |
+| Flash message | `app/templates/base.html` (inline) | Success/error/notification banner |
+| Stat card | `app/templates/admin/dashboard.html` | Numbers, quick metrics |
+| Form card | `app/templates/admin/settings.html` | Grouped form sections |
+| Table | `app/templates/admin/mail_log.html`, others | Tabular data |
 | Badge | Multiple | Status, role, verification |
 | Button | Multiple | Primary, secondary, danger, ghost |
 | Input | Multiple | Text, number, checkbox, radio, select |
-| Vault card | `components/vault.html` | Click-to-reveal links |
-| Poster grid | `public/movies_list.html` | 2:3 aspect ratio cards |
-| Review card | `public/movie_detail.html` | Rating + user text |
+| Vault card | `app/templates/components/vault.html` | Click-to-reveal links |
+| Poster grid | `app/templates/public/movies_list.html` | 2:3 aspect ratio cards |
+| Review card | `app/templates/public/movie_detail.html` | Rating + user text |
 
-## Design Tokens (CSS Variables)
+## Design Tokens (Tailwind config)
 
-```css
-:root {
-  /* Colors */
-  --color-bg: #0a0a0c;
-  --color-surface: #14141a;
-  --color-raise: #1e1e26;
-  --color-border: #2a2a35;
-  --color-text: #e5e5e7;
-  --color-muted: #9ca3af;
-  --color-accent: #f59e0b;
-  --color-success: #10b981;
-  --color-danger: #ef4444;
-  
-  /* Spacing (4px scale) */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --space-12: 48px;
-  
-  /* Border radius */
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-full: 9999px;
-  
-  /* Shadows */
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3);
-  --shadow-hover: 0 4px 12px rgba(0, 0, 0, 0.4);
-}
+```js
+colors: { ink: "#0F1015", surface: "#181A22", card: "#20232D", accent: "#E50914" }
 ```
+
+Spacing, radius, and shadows use Tailwind's defaults; there is no separate token file.
 
 ## Do's and Don'ts
 
@@ -526,5 +482,5 @@ Simple, one-line message. No illustrations.
 - Tailwind docs: https://tailwindcss.com/docs
 - HTMX docs: https://htmx.org/docs
 - WCAG contrast checker: https://webaim.org/resources/contrastchecker/
-- `static/css/app.css` (actual tokens)
-- `templates/base.html` (CDN config, CSP)
+- `app/static/css/app.css` (actual overrides)
+- `app/templates/base.html` (Tailwind config, CDN scripts)

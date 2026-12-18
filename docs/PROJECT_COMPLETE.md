@@ -2,7 +2,7 @@
 
 **Status:** All planned phases implemented  
 **Last updated:** December 2026  
-**Tests:** 224 passing (0 failures)  
+**Tests:** 264 passing (0 failures)  
 **Migration head:** `e2d4c8f7a1b3e5d9` (21 migrations)
 
 ## What Was Built
@@ -14,7 +14,7 @@ A movie and TV series discovery platform with community contributions, a moderat
 - Seasons and episodes under each series
 - Taxonomies: genres, categories, languages, countries, all many-to-many
 - Draft → Published → Archived workflow with featured/exclusive flags
-- Poster and backdrop uploads (Pillow, size cap)
+- Poster and backdrop external HTTPS image URLs (validated; no uploads)
 - Search and taxonomy filtering
 - Slug redirects when a title is renamed
 - IMDb metadata import
@@ -37,9 +37,9 @@ A movie and TV series discovery platform with community contributions, a moderat
 
 ### Points & Reputation
 - Immutable ledger with idempotency keys — retries cannot double-credit
-- Credit, charge, reserve, release; balance / reserved / lifetime tracked separately
-- Rewards for approved contributions and verified invitees; configurable cost for invites and display-name changes
-- Leaderboard sorted by lifetime points, all roles visible, role badges shown
+- Credit, charge, reserve, release; balance and reserved tracked separately (no lifetime column)
+- Rewards for approved vault links and verified invitees; configurable cost for invites and display-name changes
+- Leaderboard sorted by current points balance, all roles visible, role badges shown
 - Editable display name (free or point-charged, per settings)
 
 ### Social System (Phase 11)
@@ -52,7 +52,7 @@ A movie and TV series discovery platform with community contributions, a moderat
 - Notifications: friend requests, friend accepts, new messages — bell icon with unread count
 - Message reports: users report, admins review/dismiss, audited
 - In-process event dispatcher: one SSE stream per tab, Last-Event-ID replay from the MessageEvent outbox, presence TTL (90s)
-- 23 tests in tests/test_sse_events.py covering streaming, replay, typing, presence, receipts, dedupe, privacy, CSRF, multi-tab
+- 26 tests in tests/test_sse_events.py covering streaming, replay, typing, presence, receipts, dedupe, privacy, CSRF, multi-tab
 
 **Deployment constraint:** Event dispatcher is in-process → single app worker required for real-time. Multi-worker needs Redis Pub/Sub (not implemented).
 
@@ -85,7 +85,7 @@ A movie and TV series discovery platform with community contributions, a moderat
 - Site name and base URL
 - Registration mode and verification requirement
 - Minimum password length (enforced at registration and password change)
-- Points per approved contribution, invite cost, name-change cost, invite expiry
+- Points per vault link, per approved title, invite cost, verified referral, name-change cost, invite expiry
 - All SMTP values
 
 Values persist in the `site_settings` table, hydrate the live config at startup, and are pushed onto the running process on save — so a change shows immediately and survives a restart.
@@ -103,55 +103,40 @@ Values persist in the `site_settings` table, hydrate the live config at startup,
 
 | Metric | Value |
 |---|---|
-| Python modules in `app/` | 84 |
-| HTML templates | 77 |
-| Database tables | 36 (+ 4 association tables) |
-| Migrations | 20 (head `f81e9a2b6c4d5`) |
-| Tests | 224 (all passing, ~47s) |
-| Approx. coverage | 85% |
-| Lines of code (app + tests) | ~14,800 |
+| Python files under `app/` | 119 (including 21 migration revisions) |
+| HTML templates | 78 (+ 6 TXT email twins) |
+| Database tables | 46 |
+| Migrations | 21 (head `e2d4c8f7a1b3e5d9`) |
+| Tests | 264 (all passing, 24 files, ~99s) |
+| Coverage | No gate configured (`pytest-cov` not a dependency) |
+| Lines of code (app + tests) | ~16,800 |
 
 ## File Structure
 
 ```
 botweb/
-├── app/
-│   ├── core/          config, database, templating, security
-│   ├── models/        users, catalog, community, vault, email, tokens, analytics, audit, settings, friends, messaging
-│   ├── services/      points, invitations, vault, email, email_worker, site_settings, media, tokens, admin_log, analytics, social_permissions, friends, messaging, notifications, presence, reports, avatar_service
-│   ├── dependencies/  auth (current user, roles, CSRF)
-│   ├── routers/
-│   │   ├── admin/     dashboard, settings, movies, series, taxonomies, users,
-│   │   │              applications, contributions, vault, moderation, mail_log,
-│   │   │              audit, analytics, social_moderation
-│   │   ├── auth/      accounts, profile, password_reset, email_verification
-│   │   ├── member/    community (contribute, invites, favorites, watchlist),
-│   │   │              features, social, points
-│   │   ├── community/ leaderboard, public_profile, members, social_friends, messages,
-│   │   │              notifications, social_settings, events (SSE), api_messages
-│   │   └── public/    home, catalog, person
-│   └── scripts/       create_admin, import_imdb, add_points
-├── templates/
-│   ├── admin/         base + partials/sidebar, dashboard, settings, movies, series,
-│   │                  taxonomies, users, applications, contributions, vault,
-│   │                  moderation, mail_log, audit, analytics, social_reports
-│   ├── auth/          login, register, profile, edit_profile, password flows
-│   ├── member/        contribute, invites, favorites, watchlist, points
-│   ├── community/     leaderboard, member_profile, members, friends, friend_requests,
-│   │                  blocked_users, notifications, social_settings, settings_hub
-│   ├── messaging/     inbox, conversation, search, partials/message_list
-│   ├── public/        home, lists, detail pages, search, person, help
-│   ├── emails/        verification, invitation, password_reset, test_email
-│   ├── components/    header, footer, social, vault
-│   └── macros/        avatar
-├── migrations/        21 Alembic revisions
-├── tests/             224 tests across 23 files
-├── docs/              PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
-│                      IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, this file
-├── static/
-│   ├── css/           app.css
-│   ├── js/            chat.js
-│   └── images/        imdb-link.png
+├── app/                     # importable package; owns all runtime resources
+│   ├── main.py              app factory, middleware, routers, lifespan tasks
+│   ├── cli.py               `moviehub` console entry (serve, --migrate)
+│   ├── version.py           __version__
+│   ├── alembic.ini          Alembic config (script_location = migrations)
+│   ├── core/                config, database, templating, security, events, turnstile
+│   ├── models/              users, catalog, community, vault, email, tokens, audit, settings,
+│   │                        friends, messaging, messages
+│   ├── services/            points, invitations, vault, email, email_worker, site_settings, media,
+│   │                        tokens, admin_log, analytics, social_permissions, friends, messaging,
+│   │                        notifications, presence, reports, avatar_service, reputation,
+│   │                        system_info, validation
+│   ├── dependencies/        auth (current user, roles, CSRF)
+│   ├── routers/             admin, auth, member, community, public + health/seo
+│   ├── scripts/             create_admin, import_imdb, imdb_v2, add_points, seed_taxonomies
+│   ├── migrations/          21 Alembic revisions
+│   ├── templates/           78 HTML + 6 TXT
+│   └── static/              css/app.css, js/chat.js, images/imdb-link.png
+├── tests/                   264 tests across 24 files
+├── docs/                    PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
+│                            IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, this file
+├── AGENTS.md
 ├── CLAUDE.md
 └── README.md
 ```
@@ -162,7 +147,7 @@ botweb/
 ```bash
 uv sync
 cp .env.example .env          # fill in DATABASE_URL / SECRET_KEY
-uv run alembic upgrade head
+uv run alembic -c app/alembic.ini upgrade head
 uv run python -m app.scripts.create_admin
 uv run uvicorn app.main:app --reload
 ```
@@ -185,7 +170,7 @@ See `docs/DEPLOYMENT.md` for PostgreSQL setup, environment variables, Docker, ng
 | 1 | Inspection and planning | Done |
 | 2 | Foundation (settings, DB, Alembic, Jinja2, layout) | Done |
 | 3 | Authentication (users, sessions, roles, CSRF, lockout) | Done |
-| 4 | Movie CMS (CRUD, taxonomies, uploads, IMDb import) | Done |
+| 4 | Movie CMS (CRUD, taxonomies, external image URLs, IMDb import) | Done |
 | 5 | TV series (series, seasons, episodes) | Done |
 | 6 | Publishing and moderation (reviews, comments; blog removed) | Done |
 | 7 | Admin dashboard, users, audit, analytics | Done |
@@ -223,7 +208,7 @@ These were considered and left out; none are needed for the site to function:
 ## Open Decisions for the Owner
 
 1. **Content rights** — the vault is for authorized, public-domain, or permitted media only. Confirm rights before importing real content.
-2. **Hosting target** — Render, PythonAnywhere, or a VPS decides whether uploads stay on disk or move to object storage.
+2. **Hosting target** — Render, PythonAnywhere, or a VPS.
 3. **Redis** — when to add caching.
 4. **TMDB API** — whether to replace IMDb scraping.
 
@@ -231,4 +216,4 @@ These were considered and left out; none are needed for the site to function:
 
 All planned phases are implemented and tested. The application is deployable — the only blockers are owner decisions (content rights, hosting), not missing functionality.
 
-224 tests pass. Migrations are at head. Settings work end to end.
+264 tests pass. Migrations are at head. Settings work end to end.

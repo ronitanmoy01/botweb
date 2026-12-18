@@ -2,7 +2,9 @@
 
 A community-driven movie and TV series discovery platform with content moderation, secure vault links, and a points-based reputation system. Built with FastAPI, Jinja2 SSR, and SQLAlchemy async.
 
-**Status:** Production-ready | **Tests:** 224/224 passing | **Migration head:** `e2d4c8f7a1b3e5d9`
+**Status:** Production-ready | **Version:** 0.0.1 | **Tests:** 264 passing (24 files) | **Migration head:** `e2d4c8f7a1b3e5d9` (21 revisions)
+
+This file mirrors `AGENTS.md` for Claude-based tooling. Keep both in sync.
 
 ---
 
@@ -14,10 +16,11 @@ uv sync
 
 # Set up environment
 cp .env.example .env
-# Edit .env: set DATABASE_URL, SECRET_KEY, SMTP credentials
+# Edit .env: set MOVIEHUB_DATABASE_URL, MOVIEHUB_SECRET_KEY, SMTP credentials
 
-# Run migrations
-uv run alembic upgrade head
+# Run migrations (the Alembic config lives in the app package)
+uv run alembic -c app/alembic.ini upgrade head
+# or: uv run moviehub --migrate
 
 # Create super admin
 uv run python -m app.scripts.create_admin
@@ -38,8 +41,8 @@ Visit `http://localhost:8000` and log in with your super admin credentials.
 | **Database** | PostgreSQL (prod), SQLite (dev/test) | SQLAlchemy 2.x with async sessions |
 | **Frontend** | Jinja2 SSR, HTMX, Tailwind CSS CDN | No build step, no Node |
 | **Auth** | Argon2id, session-based | 14-day expiry, CSRF on every POST, login lockout after 5 failures |
-| **Email** | aiosmtplib + background worker | Retry with exponential backoff, DB-backed outbox |
-| **Testing** | pytest, integration-first | 224 tests (~47s), ~85% coverage, temp SQLite per test |
+| **Email** | aiosmtplib + background worker | Retry with backoff, DB-backed outbox |
+| **Testing** | pytest, integration-first | 264 tests (~99s), temp SQLite per test |
 
 **Key architectural choices:**
 - **Async everywhere:** No sync DB calls, no thread pools
@@ -51,26 +54,34 @@ Visit `http://localhost:8000` and log in with your super admin credentials.
 
 ## Project Structure
 
+`app/` is the importable package and owns every runtime resource, so the wheel
+carries templates, static files, migrations, and `alembic.ini`.
+
 ```
 botweb/
 ├── app/
-│   ├── core/              Config (Settings), database (async engine), templating (Jinja2), security (Argon2, CSRF)
-│   ├── models/            SQLAlchemy models (users, catalog, community, vault, email, tokens, analytics, audit, settings, social)
-│   ├── services/          Business logic (points ledger, invitations, vault, email worker, site_settings, media uploads)
+│   ├── main.py            App factory, middleware, 37 routers, lifespan tasks
+│   ├── cli.py             `moviehub` console entry (serve, --migrate)
+│   ├── version.py         __version__ = "0.0.1"
+│   ├── alembic.ini        Alembic config (script_location = %(here)s/migrations)
+│   ├── core/              Config (Settings), database (async engine), templating, security, events, turnstile
+│   ├── models/            SQLAlchemy models (users, catalog, community, vault, email, tokens, analytics, audit, settings, friends, messaging, messages)
+│   ├── services/          Business logic (points ledger, invitations, vault, email worker, site_settings, media, social, presence, reports)
 │   ├── routers/           HTTP routes grouped by audience:
 │   │   ├── public/        Home, catalog (movies/series), search, person detail
 │   │   ├── auth/          Login, register, profile, password reset, email verification
-│   │   ├── member/        Contribute, invites, favorites, watchlist, reviews
+│   │   ├── member/        Contribute, invites, favorites, watchlist, reviews, points
 │   │   ├── community/     Leaderboard, public profiles, members, friends, messages, notifications, chat
-│   │   └── admin/         Dashboard, settings, movies, series, taxonomies, users, vault, moderation, audit, analytics, social
+│   │   └── admin/         Dashboard, settings, movies, series, taxonomies, users, vault, moderation, audit, analytics, social, system
 │   ├── dependencies/      FastAPI dependencies (get_current_user, require_roles, CSRF helpers)
-│   └── scripts/           CLI tools (create_admin, import_imdb, add_points)
-├── templates/             Jinja2 HTML (77 templates: public, auth, member, community, messaging, admin, emails, components, macros)
-├── static/                Minimal CSS overrides (Tailwind does the rest)
-├── migrations/            Alembic async migrations (head e2d4c8f7a1b3e5d9, 21 revisions)
-├── tests/                 pytest (224 tests across 23 files)
+│   ├── scripts/           CLI tools (create_admin, import_imdb + imdb_v2, add_points, seed_taxonomies)
+│   ├── migrations/        Alembic env.py + 21 revisions (head e2d4c8f7a1b3e5d9)
+│   ├── templates/         78 HTML + 6 TXT Jinja2 templates
+│   └── static/            css/app.css, js/chat.js, images/imdb-link.png
+├── tests/                 pytest (264 tests across 24 files + conftest.py, _probe_social_routes.py)
 ├── docs/                  PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM, IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ├── .env.example           All MOVIEHUB_* env vars documented
+├── AGENTS.md              Generic agent guide (mirrors this file)
 ├── CLAUDE.md              This file
 └── README.md              User-facing README
 ```
@@ -85,8 +96,8 @@ botweb/
 - **Seasons & episodes** nested under series
 - **Taxonomies:** Genres, categories, languages, countries (many-to-many)
 - **Status workflow:** Draft → Published → Archived, with featured/exclusive flags
-- **IMDb import:** Scrapes metadata via curl-cffi, falls back to manual entry
-- **Poster & backdrop uploads:** Pillow for processing, size cap at 10 MiB (configurable)
+- **IMDb import:** Fetches metadata with the bundled `app/scripts/imdb_v2.py` scraper (curl-cffi, run via `asyncio.to_thread`), falls back to manual entry
+- **Images:** Poster/backdrop are external HTTPS URLs validated server-side (`avatar_service.validate_avatar_url`); no file uploads, no Pillow
 - **Search & filters:** By title, genre, category, language, country
 - **Slug redirects:** Old slugs redirect to new slugs when titles are renamed
 
@@ -127,6 +138,7 @@ botweb/
 - **Comment moderation:** Admin approval queue with hide/delete actions
 - **Favorites & watchlist** for movies/series
 - **Public member profiles** with contribution history and points
+- **Avatars:** External HTTPS image URL (custom / Gravatar / DiceBear), validated on save with a fallback chain
 - **Editable display name** (free or point-charged per settings)
 - **Invitations:** Members spend points to invite others, earn reward when invitee verifies
 - **Friends system:** Send/accept/reject friend requests, block/unblock users, friends-only privacy mode
@@ -140,38 +152,43 @@ botweb/
 - **System settings:** One unified page (`/admin-panel/settings/`) for:
   - Site name, base URL, registration mode, verification requirement
   - Minimum password length (enforced at registration and password change)
-  - All points values (contribution reward, invite cost, name-change cost, invite expiry)
+  - All points values (vault link reward, title approval bonus, invite cost, verified referral, name-change cost, invite expiry)
   - Full SMTP configuration (host, port, username, password, use_ssl, from-address, from-name, support-email)
   - Test-email action and queue/failure stats
 - **Content management:** Movies, series, seasons, episodes with IMDb import
 - **Taxonomy management:** Genres, categories, languages, countries (CRUD, sort order, activation)
 - **User management:** Role changes, activation, auto-approve toggle
 - **Moderation queues:** Applications, vault links, contributions, reviews, comments
+- **Social moderation:** Message and user reports at `/admin-panel/social/reports/`
 - **Mail log:** Sent/failed/pending emails with last error
 - **Audit log:** Immutable log of every admin action (actor, action, target, detail)
 - **Analytics:** View counts per title, visitor tracking with bot filtering
+- **System information:** Version, build/commit details, environment, deployment info (`/admin-panel/system/`, super admin)
 
 ### 7. Email System
-- **Background worker:** Async task draining DB-backed outbox (`email_outbox` table)
-- **Retry with backoff:** Exponential (10s, 30s, 90s, 270s, 810s), max 5 attempts
-- **Templates:** Verification, invitation, password reset, test email (Jinja2 HTML+text)
+- **Background worker:** Async task draining DB-backed outbox (`email_outbox` table) in batches of 10
+- **Claiming:** `FOR UPDATE SKIP LOCKED` on PostgreSQL, status flip on SQLite
+- **Retry with backoff:** 1, 2, then 4 minutes; max attempts from `MOVIEHUB_EMAIL_MAX_RETRIES` (default 3); recipient refusals fail permanently; stale `processing` jobs re-queued after 10 minutes
+- **Templates:** Verification, invitation, password reset, password changed, test email (Jinja2 HTML + optional TXT)
 - **Deduplication:** `dedupe_key` prevents duplicate sends
 - **SMTP config:** Stored in `site_settings` table, applied live (no restart needed)
 - **Queue inspection:** `/admin-panel/email/log/` shows sent/failed/pending with errors
 
 ### 8. Settings That Apply Immediately
-All settings in `/admin-panel/settings/` are stored in the `site_settings` table, hydrated at startup, and pushed onto the running process on save (no restart required):
+Values saved in `/admin-panel/settings/` persist in `site_settings`, hydrate the `Settings` singleton at startup (`apply_stored()`), and are pushed onto the running process on save (`apply_live()`) for the keys mapped in `_LIVE`:
 - Site name and base URL
-- Registration mode and verification requirement
 - Minimum password length
-- Points per vault link (25), title approval (50), verified referral (0), name change (0), invite cost (1000), invite expiry
+- Points per vault link, title approval, invite cost, verified referral, name change, invite expiry
 - All SMTP values (host, port, username, password, use_ssl, from-address, from-name, support-email, mail-enabled)
 
+Registration mode and the verification requirement are stored in the table and read where needed (the register page and the application-approval flow).
+
 **Env-only settings** (require restart, not in admin panel):
-- `ENVIRONMENT`, `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, `UPLOADS_DIR`, `MAX_UPLOAD_BYTES`
+- `ENVIRONMENT`, `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, password max length
 - `SMTP_USE_TLS`, `SMTP_TIMEOUT`
 - Token lifetimes (`PASSWORD_RESET_TOKEN_EXPIRE_MINUTES`, `EMAIL_VERIFICATION_TOKEN_EXPIRE_HOURS`)
-- Email delivery (`EMAIL_MAX_RETRIES`, `EMAIL_WORKER_INTERVAL_SECONDS`)
+- Email delivery (`EMAIL_MAX_RETRIES`, `EMAIL_WORKER_INTERVAL_SECONDS`, `RESEND_VERIFICATION_COOLDOWN_SECONDS`)
+- All `TURNSTILE_*` values
 
 ---
 
@@ -182,14 +199,14 @@ All settings in `/admin-panel/settings/` are stored in the `site_settings` table
 - **Type hints:** Pydantic v2 for settings/schemas, SQLAlchemy `Mapped[type]` for model columns
 - **Naming:** `snake_case` for functions/variables, `PascalCase` for models/enums
 - **Imports:** Grouped (stdlib, third-party, app), sorted alphabetically within groups
-- **Line length:** 120 chars (ruff default)
+- **Line length:** ~120 chars convention (no ruff config or dependency)
 - **No sync blocking:** Never `requests.get()` or `psycopg2` in routes; use `asyncio.to_thread()` for unavoidable sync code (e.g. IMDb scraper)
 
 ### Database Rules
-- **Migrations only:** Schema changes go through Alembic (`alembic revision --autogenerate -m "description"`), never `Base.metadata.create_all()` in production
+- **Migrations only:** Schema changes go through Alembic (`uv run alembic -c app/alembic.ini revision --autogenerate -m "description"`), never `Base.metadata.create_all()` in production
 - **Async sessions:** `get_session()` dependency auto-commits on success, rolls back on exception
 - **IDs:** 32-char hex UUIDs (lowercase, no hyphens) via `uuid.uuid4().hex`
-- **Timestamps:** Naive UTC in DB, `local_dt` Jinja filter converts to display timezone (`MOVIEHUB_TIMEZONE`)
+- **Timestamps:** Naive UTC in DB, `local_dt` Jinja filter converts to display timezone (`MOVIEHUB_TIMEZONE`, IANA name via `zoneinfo`)
 - **Foreign keys:** CASCADE or SET NULL as appropriate, indexes on every FK
 - **No soft deletes:** Use FKs with appropriate ON DELETE behavior
 
@@ -200,17 +217,17 @@ All settings in `/admin-panel/settings/` are stored in the `site_settings` table
 - **Login lockout:** 5 failures → 15min lockout (tracked in-memory via `login_locked()`, per email)
 - **Bot protection:** Cloudflare Turnstile on login, register, forgot-password, and resend-verification. Verified server-side in `app/core/turnstile.py` against success, action, and hostname. Fails closed. Skipped when `MOVIEHUB_TURNSTILE_SECRET_KEY` is blank.
 - **Session security:** HttpOnly, SameSite=Lax, HTTPS-only in production, 14-day max age
-- **Secrets:** Never commit `.env`; use `MOVIEHUB_SECRET_KEY` from env (startup fails in production if unchanged from dev placeholder). The Turnstile secret is server-only and goes in `.env`/deployment secrets, never in source.
+- **Secrets:** Never commit `.env`; use `MOVIEHUB_SECRET_KEY` from env (startup fails outside `test` if unchanged from dev placeholder). The Turnstile secret is server-only and goes in `.env`/deployment secrets, never in source.
 - **User input:** Always escaped in templates (Jinja autoescape on), validated in routes (Pydantic, SQLAlchemy filters)
-- **CSP:** Allows `challenges.cloudflare.com` for script, connect, and frame so Turnstile can load
+- **CSP:** Allows the Tailwind/HTMX CDNs, `challenges.cloudflare.com` for Turnstile, and `unsafe-inline` (templates use inline scripts/handlers)
 
 ### Testing Strategy
 - **Integration-first:** Use `TestClient`, hit real routes, temp SQLite DB per test
 - **Seed helpers:** `_seed_user()`, `_seed_movie()`, etc. in `tests/conftest.py`
 - **No internal mocks:** Only external services (IMDb scraper) are stubbed
 - **Regression tests:** Every bug fix gets a test that would have caught it
-- **Run before commit:** `uv run pytest -q` (224 tests in ~47s)
-- **Coverage target:** 85%+ (current: ~85%)
+- **Run before commit:** `uv run pytest -q` (264 tests in ~99s)
+- **Coverage:** No coverage gate configured; `pytest-cov` is not a project dependency
 
 ### Points System Rules
 - **Idempotency required:** Every transaction needs a unique `idempotency_key` (retries deduplicated by DB unique constraint)
@@ -226,13 +243,13 @@ All settings in `/admin-panel/settings/` are stored in the `site_settings` table
 - **Minimum 2 links:** Submissions with 0 or 1 link rejected in `/contribute/` form validation
 - **Auto-approve bypass:** Users with `can_auto_approve=True` → instant publish + approved links + points credited immediately
 - **Points reward:** Credited on approval with idempotency key `vaultlink:reward:{id}`, configurable amount in settings
-- **Title creation:** Submission with IMDb URL creates Movie/Series as draft (or published if admin/auto-approve), scrapes metadata via `import_imdb.scrape()`
+- **Title creation:** Submission with IMDb URL creates Movie/Series as draft (or published if admin/auto-approve), scrapes metadata via `enrich_title()`
 
 ### Admin Settings Rules
 - **One place for everything:** `/admin-panel/settings/` holds site name, base URL, registration mode, verification, password length, all points values, all SMTP config
-- **Live changes:** Saved values hydrate the `Settings` singleton at startup (`apply_stored()`) and on save (`apply_live()`) — no restart needed
+- **Live changes:** Saved values hydrate the `Settings` singleton at startup (`apply_stored()`) and on save (`apply_live()`) for the `_LIVE` keys
 - **DB persistence:** `site_settings` table, `get_value()` / `set_value()` / `stored_overrides()` / `apply_live()` in `app/services/site_settings.py`
-- **Template globals:** `site_name` global refreshed on save so rename shows immediately (line 151 of `app/routers/admin/settings.py`)
+- **Template globals:** `site_name` global refreshed on save so rename shows immediately (`app/routers/admin/settings.py`)
 
 ---
 
@@ -240,31 +257,31 @@ All settings in `/admin-panel/settings/` are stored in the `site_settings` table
 
 ### Create a new migration
 ```bash
-uv run alembic revision --autogenerate -m "add users.bio column"
-# Edit the generated file in migrations/versions/
-uv run alembic upgrade head
+uv run alembic -c app/alembic.ini revision --autogenerate -m "add users.bio column"
+# Edit the generated file in app/migrations/versions/
+uv run alembic -c app/alembic.ini upgrade head
 ```
 
 ### Add a new admin route
-1. Create router in `app/routers/admin/new_feature.py`
+1. Create router in `app/routers/admin/new_feature.py` with `APIRouter(include_in_schema=False, prefix="/admin-panel/new-feature")`
 2. Add `require_roles(Role.SUPER_ADMIN)` or `Role.ADMIN` dependency to routes
 3. Register in `app/main.py`: `app.include_router(new_feature.router)`
-4. Add sidebar link in `templates/admin/partials/sidebar.html`
+4. Add sidebar link in `app/templates/admin/partials/sidebar.html`
 5. Add tests in `tests/test_admin_new_feature.py`
 6. Run tests: `uv run pytest tests/test_admin_new_feature.py -q`
 
 ### Add a new setting to the admin panel
 1. Add key constant in `app/services/site_settings.py` (e.g. `POINTS_PER_X = "points_per_x"`)
-2. Add to `_LIVE` dict if it needs to hydrate `Settings` singleton, and `_BOOL_KEYS` or `_INT_KEYS` if applicable
-3. Add field to `templates/admin/settings.html` form in the appropriate section
+2. Add to `_LIVE` dict if it needs to hydrate the `Settings` singleton, and `_BOOL_KEYS` or `_INT_KEYS` if applicable
+3. Add field to `app/templates/admin/settings.html` form in the appropriate section
 4. Add to `app/routers/admin/settings.py` GET handler (render) and POST handler (save with clamping)
 5. Add test in `tests/test_auth.py::test_settings_save_applies_values_live`
 
 ### Add a new email template
-1. Create `templates/emails/template_name.html` (Jinja2, HTML + text)
-2. Add context dict case in `app/services/email.py::render_email()`
-3. Queue email: `await send_message(recipient, subject, html, text)`
-4. Test: visit `/admin-panel/settings/`, send test email to verify SMTP works
+1. Create `app/templates/emails/template_name.html` and `.txt` (Jinja2)
+2. `render_email()` reads `base_url`, `site_name`, and `now` into context automatically; pass extra values via `template_data`
+3. Queue email in a route transaction: `await enqueue_email(session, recipient=..., subject=..., template_name="template_name", template_data={...})`
+4. Test: visit `/admin-panel/settings/`, send a test email to verify SMTP works
 
 ### Import IMDb metadata
 ```bash
@@ -287,14 +304,14 @@ uv run python -m app.scripts.add_points user@example.com 500 "manual adjustment 
 All settings use `MOVIEHUB_*` prefix. See `.env.example` for full list with inline comments.
 
 **Required:**
-- `MOVIEHUB_SECRET_KEY` — 32+ char secret (generates session keys, startup enforces in production)
+- `MOVIEHUB_SECRET_KEY` — 32+ char secret (generates session keys, startup enforces outside `test`)
 - `MOVIEHUB_DATABASE_URL` — PostgreSQL or SQLite URL
 
 **Common:**
 - `MOVIEHUB_ENVIRONMENT` — `development` / `test` / `production`
 - `MOVIEHUB_SITE_NAME` — Site name (also editable in admin panel)
 - `MOVIEHUB_APP_BASE_URL` — Base URL for email links (never derived from request Host header)
-- `MOVIEHUB_TIMEZONE` — Display timezone (pytz name, e.g. `Asia/Dhaka`; DB stores UTC)
+- `MOVIEHUB_TIMEZONE` — Display timezone (IANA name, e.g. `Asia/Dhaka`; DB stores UTC)
 - `MOVIEHUB_REGISTRATION_MODE` — `invite_only` / `public`
 - `MOVIEHUB_REQUIRE_EMAIL_VERIFICATION` — `true` / `false`
 - `MOVIEHUB_MAIL_ENABLED` — `true` / `false`
@@ -303,13 +320,14 @@ All settings use `MOVIEHUB_*` prefix. See `.env.example` for full list with inli
 - `MOVIEHUB_PASSWORD_RESET_TOKEN_EXPIRE_MINUTES` (30) / `MOVIEHUB_EMAIL_VERIFICATION_TOKEN_EXPIRE_HOURS` (24)
 - `MOVIEHUB_EMAIL_MAX_RETRIES` (3) / `MOVIEHUB_EMAIL_WORKER_INTERVAL_SECONDS` (10)
 - `MOVIEHUB_RESEND_VERIFICATION_COOLDOWN_SECONDS` (60)
+- `MOVIEHUB_POINTS_PER_VAULT_LINK` (25) / `MOVIEHUB_POINTS_PER_APPROVED_TITLE` (50) / `MOVIEHUB_POINTS_PER_INVITED_MEMBER` (1000) / `MOVIEHUB_POINTS_PER_VERIFIED_REFERRAL` (0) / `MOVIEHUB_POINTS_PER_NAME_CHANGE` (0) / `MOVIEHUB_INVITATION_EXPIRY_HOURS` (72)
 - `MOVIEHUB_TURNSTILE_SITE_KEY` — public site key (safe to commit); empty disables the widget
 - `MOVIEHUB_TURNSTILE_SECRET_KEY` — server-only secret; empty skips verification
 - `MOVIEHUB_TURNSTILE_HOSTNAME` — exact hostname Cloudflare must report (e.g. `moviehub.of.to`); blank derives from `APP_BASE_URL`
 
 **Panel-editable subset:** Site name, base URL, registration mode, verification, password length, all points values, SMTP config (except USE_TLS and TIMEOUT)
 
-**Env-only (require restart, not in panel):** `ENVIRONMENT`, `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, `UPLOADS_DIR`, `MAX_UPLOAD_BYTES`, `SMTP_USE_TLS`, `SMTP_TIMEOUT`, token lifetimes, email retry/interval, all `TURNSTILE_*` values
+**Env-only (require restart, not in panel):** `ENVIRONMENT`, `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, password max length, `SMTP_USE_TLS`, `SMTP_TIMEOUT`, token lifetimes, email retry/interval, resend cooldown, all `TURNSTILE_*` values
 
 ---
 
@@ -318,7 +336,8 @@ All settings use `MOVIEHUB_*` prefix. See `.env.example` for full list with inli
 | Issue | Impact | Workaround / Path Forward |
 |-------|--------|---------------------------|
 | **Real-time chat is single-process** | SSE dispatcher is in-process; `--workers > 1` splits users across processes and live events won't cross them | Run one app process for real-time, or add Redis Pub/Sub for the dispatcher |
-| **Email worker runs per process** | Duplicate sends with `--workers > 1` | Run one app process (default guidance), or add `SELECT … FOR UPDATE SKIP LOCKED` |
+| **Email worker runs per process** | Extra polling with `--workers > 1` (duplicates are prevented by `SKIP LOCKED` on PostgreSQL) | Run one app process |
+| **Login lockout is in-memory** | Resets on restart and is per process | Shared store if that matters |
 | **IMDb scraper uses curl-cffi** | Cloudflare changes can break imports | Falls back to manual fields; consider TMDB API as alternative |
 | **CSP allows `unsafe-inline`** | Templates use inline `<script>` and `onclick=` | Move JS to external files for stricter CSP |
 | **Tailwind/HTMX from CDN** | Runtime third-party dependency | Compile Tailwind standalone, vendor HTMX with SRI hash for production |
@@ -337,9 +356,9 @@ Comprehensive docs in `docs/`:
 |------|---------|
 | **PRD.md** | Product requirements, features, user flows, success metrics, out-of-scope |
 | **ARCHITECTURE.md** | Stack decisions, layout, auth, security headers, deployment considerations, social system |
-| **DATABASE_SCHEMA.md** | 38 tables with full DDL, indexes, FKs, migration history, conventions, social schema |
+| **DATABASE_SCHEMA.md** | 46 tables with columns, indexes, FKs, migration history, conventions, social schema |
 | **DESIGN_SYSTEM.md** | Colors, typography, spacing, components (buttons, cards, forms), accessibility |
-| **IMPLEMENTATION_PLAN.md** | 11 build phases with deliverables, test counts, migration order, decision log |
+| **IMPLEMENTATION_PLAN.md** | 12 build phases with deliverables, test counts, migration order, decision log |
 | **TESTING.md** | Test strategy (integration-first), fixtures, patterns, coverage, debugging, CI, social tests |
 | **DEPLOYMENT.md** | Production setup, Docker, nginx, systemd, email worker caveat, security checklist |
 | **PROJECT_COMPLETE.md** | Build status, all phases complete, known gaps, final statistics |
@@ -357,7 +376,6 @@ Comprehensive docs in `docs/`:
 
 **Before submitting:**
 - All tests pass (`uv run pytest -q`)
-- Code formatted with ruff (`uv run ruff format .`)
 - No secrets in commits (`.env` is gitignored)
 
 ---
@@ -369,14 +387,14 @@ See `docs/DEPLOYMENT.md` for detailed steps. Quick checklist:
 - [ ] Set `MOVIEHUB_ENVIRONMENT=production`
 - [ ] Generate strong `MOVIEHUB_SECRET_KEY` (48+ chars)
 - [ ] Use PostgreSQL (`MOVIEHUB_DATABASE_URL=postgresql+asyncpg://...`)
-- [ ] Run migrations (`uv run alembic upgrade head`)
+- [ ] Run migrations (`uv run alembic -c app/alembic.ini upgrade head`)
 - [ ] Create super admin (`uv run python -m app.scripts.create_admin`)
 - [ ] Set up reverse proxy (Caddy, Nginx) for HTTPS
 - [ ] Configure SMTP in admin panel (optional but recommended)
 - [ ] Set up monitoring (Sentry, health check endpoint `/healthz`)
 - [ ] Configure backups (daily PostgreSQL dump to S3 or similar)
 - [ ] Compile Tailwind and vendor HTMX with SRI hashes (optional, for stricter CSP)
-- [ ] Run with **one app process** until email worker coordination is added
+- [ ] Run with **one app process** until the SSE dispatcher and email worker are multi-process safe
 
 ---
 
@@ -392,8 +410,8 @@ See `docs/DEPLOYMENT.md` for detailed steps. Quick checklist:
 
 ---
 
-**Last updated:** December 2026  
-**Version:** 0.1.0 (pre-production)  
+**Last updated:** December 2026
+**Version:** 0.0.1
 **License:** MIT (or choose your own — update LICENSE file)
 
 <!-- graphify-rules-start (managed by `graphify init`) -->

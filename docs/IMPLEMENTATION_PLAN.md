@@ -1,11 +1,11 @@
 # MovieHub — Implementation Plan
 
 **Last updated:** December 2026  
-**Status:** Phases 1–11 complete (224 tests passing, 26 SSE)
+**Status:** Phases 1–12 complete (264 tests passing, 26 SSE)
 
 ## Overview
 
-MovieHub was built incrementally in 11 phases, from empty repo to deployable platform. Each phase was self-contained with tests, and later phases built on earlier foundations.
+MovieHub was built incrementally in 12 phases, from empty repo to deployable platform. Each phase was self-contained with tests, and later phases built on earlier foundations.
 
 ## Phase 1 — Inspection & Planning
 
@@ -15,7 +15,7 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 - Wrote `docs/ARCHITECTURE.md`, `docs/PRD.md`, decided on SQLite-dev/PostgreSQL-prod
 - Established conventions: async everywhere, Alembic-only migrations, no `create_all`
 
-**Deliverables:** Architecture doc, project structure, tooling (uv, ruff, pytest)
+**Deliverables:** Architecture doc, project structure, tooling (uv, pytest)
 
 ## Phase 2 — Foundation
 
@@ -25,7 +25,7 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 - `app/core/database.py`: Async engine, SessionLocal, get_session dependency
 - `app/core/templating.py`: Jinja2 instance, base layout, filter registration
 - `app/main.py`: App factory, health endpoint, static mounts
-- `templates/base.html`: Dark theme, Tailwind + HTMX CDNs, CSP headers
+- `app/templates/base.html`: Dark theme, Tailwind + HTMX CDNs, CSP headers
 - Alembic init with async env
 
 **Tests:** healthz returns 200, homepage renders, 404 page, static file serving
@@ -53,15 +53,15 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 **Status:** ✓ Complete (part of catalog tests)
 
 - `app/models/catalog.py`: Movie, Genre, Category, Language, Country + join tables
-- `app/services/media.py`: slugify, unique_slug, safe_url for uploads
+- `app/services/media.py`: slugify, unique_slug, image_url (validated external image links)
 - `app/routers/admin/movies.py`: List, create, edit, delete, IMDb import
 - `app/routers/public/catalog.py`: Browse movies, filter by taxonomy
-- `templates/admin/movie_form.html`: Full CRUD form with poster/backdrop upload
+- `templates/admin/movie_form.html`: Full CRUD form with poster/backdrop URL fields
 - `templates/public/movies_list.html`: Grid view with pagination
 - `templates/public/movie_detail.html`: Detail page with cast, reviews, vault links
-- Poster upload with Pillow (resize, thumbnail generation)
+- Poster/backdrop stored as external HTTPS URLs (validated, no local uploads)
 
-**Tests:** create movie, edit slug (redirects old URL), upload poster, filter by genre, search
+**Tests:** create movie, edit slug (redirects old URL), set poster URL, filter by genre, search
 
 **IMDb import:** `app/scripts/import_imdb.py` scrapes via curl-cffi, saves metadata + taxonomies
 
@@ -74,7 +74,7 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 - `app/routers/public/catalog.py`: Series browse + detail pages
 - `templates/admin/series_form.html`: Series form with season/episode nested forms
 - `templates/public/series_detail.html`: Seasons list, episode tables
-- Reuses Movie patterns (taxonomies, uploads, status workflow)
+- Reuses Movie patterns (taxonomies, external image URLs, status workflow)
 
 **Tests:** create series with seasons/episodes, edit episode, delete season (cascades episodes)
 
@@ -154,7 +154,7 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 - `app/services/email.py`: render_email (Jinja), send_message (aiosmtplib)
 - `app/services/email_worker.py`: Background task, polls outbox, retry with backoff
 - `app/routers/auth/email_verification.py`: Verify email, resend verification
-- `templates/emails/`: Verification, invitation, password reset, test email templates
+- `app/templates/emails/`: Verification, invitation, password reset, test email templates
 - `app/models/site_settings.py`: SiteSetting key-value store
 - `app/services/site_settings.py`: get_value, set_value, stored_overrides, apply_live, apply_stored
 - `app/routers/admin/settings.py`: Unified settings page (site + points + SMTP)
@@ -185,7 +185,7 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 - `app/routers/community/events.py`: SSE stream GET /api/events/stream (cookie auth, Last-Event-ID replay, heartbeat)
 - `app/routers/community/api_messages.py`: HTTP mutations POST /api/messages/* (send/edit/delete/reactions/typing/read/presence/sync)
 - `app/routers/admin/social_moderation.py`: Reported messages queue
-- `static/js/chat.js`: EventSource + fetch client, reconnect w/ Last-Event-ID, typing, receipts, scroll, composer, one live stream per tab
+- `app/static/js/chat.js`: EventSource + fetch client, reconnect w/ Last-Event-ID, typing, receipts, scroll, composer, one live stream per tab
 - Presence: in-process dispatcher + 90s TTL (`presence.is_online_live`), no separate client file
 - `templates/community/`: members, friends, friend_requests, blocked_users, social_settings, notifications
 - `templates/messaging/`: inbox, conversation, search
@@ -216,10 +216,10 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 
 ## Current State
 
-**Test suite:** 224 tests passing (24 social + 26 SSE), ~47s  
-**Lines of code:** ~14,800 (app + tests)  
+**Test suite:** 264 tests passing (26 social + 26 SSE), ~99s  
+**Lines of code:** ~16,800 (app + tests)  
 **Migrations:** 21 (head `e2d4c8f7a1b3e5d9`)  
-**Templates:** 77 (public, auth, member, community, messaging, admin, emails, macros, components)
+**Templates:** 78 HTML + 6 TXT (public, auth, member, community, messaging, admin, emails, macros, components)
 
 **Deployed:** No (local dev only)  
 **Production-ready:** Yes (except content rights confirmation, hosting decision)
@@ -246,7 +246,7 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 - Redis for session store + page cache
 - CDN for static assets + posters
 - Database query optimization (eager loading, index tuning)
-- Image thumbnails (Pillow, WebP conversion)
+- Image thumbnails via a CDN or external image service (no Pillow in the app)
 
 ### Phase 15 — Advanced Features
 - Multi-worker real-time (Redis Pub/Sub for the SSE dispatcher)
@@ -257,7 +257,7 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
 - Mobile apps (React Native, Flutter)
 
 ### Phase 16 — DevOps & Deployment
-- Docker + docker-compose
+- docker-compose for the full local stack (the production `Dockerfile` already exists)
 - CI/CD (GitHub Actions, automated tests + deploy)
 - Monitoring (Sentry, Prometheus)
 - Backups (daily PostgreSQL dump to S3)
@@ -295,9 +295,10 @@ MovieHub was built incrementally in 11 phases, from empty repo to deployable pla
   → 036cc075c39f (avatar fields on users)
   → f80dcd6777d3 (social system tables)
   → f81e9a2b6c4d5 (user_reports)
+  → e2d4c8f7a1b3e5d9 (message_reactions, message_events, reply/edit/delete columns)
 ```
 
-**Head:** `f81e9a2b6c4d5`
+**Head:** `e2d4c8f7a1b3e5d9`
 
 ## Key Decisions Log
 

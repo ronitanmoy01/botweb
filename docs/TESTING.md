@@ -1,8 +1,8 @@
 # MovieHub — Testing
 
 **Last updated:** December 2026  
-**Test count:** 224 passing  
-**Coverage:** ~85% line coverage
+**Test count:** 264 passing  
+**Coverage:** No gate configured (`pytest-cov` is not a project dependency)
 
 ## Test Strategy
 
@@ -10,7 +10,7 @@ MovieHub uses **integration-first testing**: hit real HTTP routes with FastAPI's
 
 **Why:**
 - Catches integration bugs (template rendering, session middleware, DB transactions)
-- Fast enough (224 tests in ~47s)
+- Fast enough (264 tests in ~99s)
 - No test doubles needed for repos/services (the stack is thin)
 - SQLite in a temp file, zero setup
 
@@ -19,28 +19,31 @@ MovieHub uses **integration-first testing**: hit real HTTP routes with FastAPI's
 ```
 tests/
   conftest.py                    # Fixtures: temp DB, test client, seed helpers
+  _probe_social_routes.py        # Manual probe (not collected): social GETs redirect anonymous to login
   test_foundation.py             # Health, homepage, 404, static files
   test_foundation_fixes.py       # Regression tests for foundation bugs
-  test_auth.py                   # Login, register, logout, CSRF, password reset, settings
-  test_catalog.py                # Movie/series CRUD, search, filters, IMDb import
-  test_vault.py                  # Contribute flow, moderation, auto-approve
+  test_auth.py                   # Login, register, logout, CSRF, settings save
+  test_password_reset.py         # Forgot/reset password flow
+  test_catalog.py                # Movie/series CRUD, filters
+  test_search.py                 # Search functionality
+  test_import_imdb_route.py      # IMDb import endpoint
+  test_vault.py                  # Contribute flow, moderation, auto-approve (52 tests)
   test_points.py                 # Credit, charge, reserve, idempotency
-  test_profile_dashboard.py      # Profile, sidebar, admin dashboard
+  test_add_points.py             # Manual points script, over-reserved balance fix
+  test_profile_dashboard.py      # Profile, sidebar active state
   test_admin_essentials.py       # Admin dashboard, role gates
-  test_uploads.py                # Poster/backdrop upload
+  test_admin_dashboard_links.py  # Dashboard links
+  test_admin_system_info.py      # System information page and build metadata
+  test_uploads.py                # Image URL validation, admin vault/media editing
+  test_avatar.py                 # Avatar URL validation and rendering
   test_timezone.py               # local_dt filter, email timestamps
   test_security_fixes.py         # CSRF, login lockout, password validation
-  test_password_reset.py         # Forgot password, reset password flow
-  test_search.py                 # Search functionality
   test_header.py                 # Header rendering, navigation
-  test_import_imdb_route.py      # IMDb import endpoint
-  test_admin_dashboard_links.py  # Dashboard links
   test_social_friends.py         # Send/accept/reject/cancel/remove, reciprocal, block
   test_social_messaging.py       # Conversation create, send, search, delete-for-me, privacy, idempotency
   test_social_reports.py         # User report create, self-report refusal, admin review
-  test_social_pages.py           # Member profile controls, social pages render, SSE stream auth/headers
-  test_sse_events.py             # SSE stream: auth, replay, dedupe, typing/presence, receipts, reactions, edit/delete, CSRF, multi-tab
-  _probe_social_routes.py        # Social GET routes redirect anonymous to login, /members/ public
+  test_social_pages.py           # Member profile controls, social pages render
+  test_sse_events.py             # SSE stream: auth, replay, dedupe, typing/presence, receipts, reactions, edit/delete, CSRF, multi-tab (26 tests)
 ```
 
 ## Conftest Setup
@@ -51,8 +54,8 @@ tests/
 2. Sets `MOVIEHUB_ENVIRONMENT=test` (disables production secret check)
 3. Creates all tables via `Base.metadata.create_all()` (bypasses Alembic for speed)
 4. `_isolate_state()` deletes every row before each test — **new models must be added to that delete list** (social models already there: `UserReport`, `MessageReport`, `Notification`, `MessageDeletion`, `Message`, `ConversationMember`, `Conversation`, `UserPresence`, `UserBlock`, `Friendship`, `FriendRequest`; SSE adds `MessageEvent` and `MessageReaction`)
-5. Provides `client` fixture: `with TestClient(app) as client: yield client`
-6. Provides seed helpers: `_seed_user()`, `_seed_movie()`, `_seed_series()`, `_seed_friendship()`, etc.
+5. Tests define their own `client` fixture per module (`with TestClient(app) as client:`); conftest does not share one
+6. Seed/login/CSRF helpers (`_seed_user()`, `_seed_movie()`, `_login()`, `_csrf()`) are also defined locally in each test module
 7. Cleans up temp DB after all tests
 
 **Key pattern:**
@@ -100,10 +103,10 @@ def _seed_user(email: str, role: Role) -> User:
 - Login lockout: 5 failures → 15min lockout
 - Settings: super_admin only, save persists to DB, change applies live
 
-### Catalog (test_catalog.py)
+### Catalog (test_catalog.py, test_search.py, test_import_imdb_route.py)
 - Create movie (admin), edit title, delete
 - Slug change creates redirect
-- Poster upload (Pillow resize)
+- Poster/backdrop stored as validated external HTTPS URLs
 - Filter by genre/category/language
 - Search by title
 - IMDb import: scrape (mocked) → save metadata
@@ -124,7 +127,7 @@ def _seed_user(email: str, role: Role) -> User:
 - Reserve: held amount, balance decreases
 - Release: reserved → available
 - Idempotency: same key twice → only one entry
-- Leaderboard: sorted by lifetime, all roles visible
+- Leaderboard: sorted by current `points_balance`, all roles visible
 
 ### Profile & Dashboard (test_profile_dashboard.py, test_admin_essentials.py)
 - Profile page: favorites, watchlist, role badge, verification badge
@@ -133,10 +136,10 @@ def _seed_user(email: str, role: Role) -> User:
 - Admin dashboard: stats cards, recent activity
 - Role gates: user → 403 on admin routes
 
-### Uploads (test_uploads.py)
-- Poster upload: valid image, size limit, MIME check
-- Backdrop upload: same
-- Delete poster: removes file + DB reference
+### Image URLs & Vault Links (test_uploads.py)
+- `image_url()`: blank → None, rejects non-HTTPS/unsafe URLs, accepts HTTPS
+- Admin movie form stores poster/backdrop URLs; invalid URL rejected; blank edit removes the image
+- Admin vault links: add approved links, edit/remove, rendering
 
 ### Timezone (test_timezone.py)
 - `local_dt` filter converts UTC → display timezone
@@ -155,14 +158,14 @@ def _seed_user(email: str, role: Role) -> User:
 - **Messaging** (test_social_messaging.py): conversation creation and reuse (canonical pair), send persistence, blocked users, search, delete-for-me, `friends_only` privacy, `client_msg_id` idempotency
 - **Reports** (test_social_reports.py): user report creation, self-report refusal, admin review (status + `reviewed_by`)
 - **Pages** (test_social_pages.py): authenticated member profile shows friend/message controls, own profile hides them, authenticated social pages render (inbox, friends, notifications, privacy, admin queue), SSE stream rejects anonymous callers (401 JSON), SSE stream sets `text/event-stream` + `X-Accel-Buffering: no` + `Cache-Control: no-cache`, Message button respects privacy
-- **SSE events** (test_sse_events.py, 23 tests): stream returns 401 for anonymous and after logout; no-buffering headers; delivery reaches recipient and ack goes to sender; events for different conversations stay separate; `Last-Event-ID` replay returns missed events in order with ascending ids; typing frames carry no `id:` and never enter the replay log; typing route rejects a blocked pair; a live connection counts as online; presence expires without connection/heartbeat; read receipt reaches sender; delivery receipt set when recipient connected and absent when offline; duplicate `dedupe_key` publishes once; retried send with same `client_msg_id` is one message; replay is scoped to the recipient; send denied by `nobody` privacy; bad CSRF → 403; unauthenticated send → 401/403; every open tab receives the event; heartbeat is `: ping\n\n`; `format_sse` with/without id; edit, delete-for-me/for-everyone, and reaction flows
+- **SSE events** (test_sse_events.py, 26 tests): stream returns 401 for anonymous and after logout; no-buffering headers; delivery reaches recipient and ack goes to sender; events for different conversations stay separate; `Last-Event-ID` replay returns missed events in order with ascending ids; typing frames carry no `id:` and never enter the replay log; typing route rejects a blocked pair; a live connection counts as online; presence expires without connection/heartbeat; read receipt reaches sender; delivery receipt set when recipient connected and absent when offline; duplicate `dedupe_key` publishes once; retried send with same `client_msg_id` is one message; replay is scoped to the recipient; send denied by `nobody` privacy; bad CSRF → 403; unauthenticated send → 401/403; every open tab receives the event; heartbeat is `: ping\n\n`; `format_sse` with/without id; edit, delete-for-me/for-everyone, and reaction flows
 - **Route probe** (_probe_social_routes.py): every social GET redirects anonymous to login, `/members/` is public
 
 **Coverage gaps** (untested):
 - Real browser UI (EventSource reconnect, browser notification permission, scroll-stick — no browser-driven tests)
 - SSE streaming over a real long-lived HTTP connection (the stream generator is exercised directly against the dispatcher; header/auth checks use `TestClient.stream`)
 - Multi-process delivery (single-process by design; `EventDispatcher` is the Redis seam)
-- Migration execution (`f80dcd6777d3` applied manually; `f81e9a2b6c4d5` and the generated-but-unapplied `e2d4c8f7a1b3e5d9` are not verified against Postgres — tests use `create_all`)
+- Migration execution against a real PostgreSQL database (tests build the schema with `create_all`; the migration chain runs via `alembic -c app/alembic.ini upgrade head` or Docker's CMD)
 
 **Regression guards in place**:
 - Naive-UTC datetime convention: every friend-request acceptance test would 500 on an aware `decided_at`
@@ -177,7 +180,7 @@ def _seed_user(email: str, role: Role) -> User:
 
 **Full suite:**
 ```bash
-uv run pytest -q  # 224 tests, ~47s
+uv run pytest -q  # 264 tests, ~99s
 ```
 
 **Social + SSE tests only:**
@@ -210,18 +213,20 @@ uv run pytest --cov=app --cov-report=html
 uv run pytest -x
 ```
 
-## Test Fixtures (conftest.py)
+## Test Fixtures & Helpers
 
-| Fixture | Purpose |
+`tests/conftest.py` provides only the session database setup (`_create_tables`) and per-test isolation (`_isolate_state`). The rest are local conventions repeated in each test module:
+
+| Helper | Purpose |
 |---------|---------|
-| `client` | TestClient with app, cleaned up after |
+| `client` | TestClient with app, cleaned up after (defined per module) |
 | `_seed_user(email, role, verified=True)` | Create a user |
 | `_seed_movie(title, published=True)` | Create a movie |
 | `_seed_series(title, published=True)` | Create a series |
 | `_seed_invitation(inviter, invitee_email)` | Create an invite |
 | `_seed_friendship(a, b)` | Create a friendship row |
 | `_login(client, email, password)` | Log in (posts to /login/) |
-| `_extract_csrf(html)` | Extract CSRF token from form |
+| `_csrf(html)` / `_extract_csrf(html)` | Extract CSRF token from form HTML |
 
 **Pattern:**
 ```python
@@ -329,32 +334,19 @@ uv run pytest tests/test_auth.py::test_login_success -vv --tb=long
 
 ## Coverage Report
 
-**Current:** ~85% line coverage
+No coverage gate is configured, and `pytest-cov` is not a project dependency. To measure locally:
 
-**High coverage (>90%):**
-- Auth routes
-- Points service
-- Vault routes
-- Settings routes
-- Friends service
-- Messaging service (send, history, search, delete-for-me)
+```bash
+uv pip install pytest-cov
+uv run pytest --cov=app --cov-report=html
+```
 
-**Lower coverage (<70%):**
-- Admin analytics (view tracking)
-- IMDb scraper (external, mocked)
-- Email worker (background task, hard to test timing)
-- SSE stream (stream generator tested directly; no end-to-end tests over a real long-lived HTTP connection)
-
-**To improve:**
-- Add integration tests for multi-step flows (register → verify → contribute → approve)
-- Test email worker retry logic with mocked SMTP failures
-- Test timezone edge cases (DST transitions)
-- Add SSE end-to-end tests (real long-lived HTTP stream, `TestClient.stream`)
-- Add browser UI tests for reply/edit/delete/reactions
+Areas with little or no automated coverage: the email worker's retry timing, IMDb scraper network paths, multi-process real-time delivery, and migration execution against PostgreSQL (tests use `create_all`).
 
 ## CI Integration
 
-**GitHub Actions workflow (`.github/workflows/test.yml`):**
+No CI workflow is configured in this repository yet. When adding one, this GitHub Actions workflow runs the suite:
+
 ```yaml
 name: Tests
 on: [push, pull_request]
@@ -389,7 +381,7 @@ uv run pytest tests/ -q || exit 1
 2. **Real DB:** SQLite temp file, no in-memory mocks
 3. **No internal mocks:** Only external services (IMDb) stubbed
 4. **Regression-proof:** Every bug fix gets a test
-5. **Fast:** 224 tests in ~47s (acceptable for pre-commit)
+5. **Fast:** 264 tests in ~99s (acceptable for pre-commit)
 6. **Readable:** Test names describe behavior (`test_member_upload_creates_draft_title_and_pending_links`)
 7. **Idempotency matters:** Social services use idempotency keys; tests guard them (`test_duplicate_send_is_idempotent`)
 8. **Datetime convention enforced:** Naive UTC in DB; tests would 500 on an aware value

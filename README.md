@@ -2,13 +2,13 @@
 
 A movie and TV series discovery platform with community-contributed watch links, moderation, and a points-based reputation system.
 
-FastAPI · SQLAlchemy 2 (async) · Jinja2 · HTMX · Tailwind · PostgreSQL | **224 tests passing**
+FastAPI · SQLAlchemy 2 (async) · Jinja2 · HTMX · Tailwind · PostgreSQL | **264 tests passing**
 
 ---
 
 ## What it does
 
-**Catalog** — Movies and series with IMDb metadata import, seasons/episodes, taxonomies (genres, categories, languages, countries), poster uploads, draft → published → archived workflow, and slug redirects when titles are renamed.
+**Catalog** — Movies and series with IMDb metadata import, seasons/episodes, taxonomies (genres, categories, languages, countries), external poster/backdrop image URLs, draft → published → archived workflow, and slug redirects when titles are renamed.
 
 **Secure vault** — Each title carries 2–10 watch links behind a click-to-reveal panel, attributed to the member who added them. Submissions run through a moderation queue; trusted members can be granted auto-approve. Approved links pay out points.
 
@@ -35,7 +35,7 @@ cp .env.example .env
 # Minimum to boot: MOVIEHUB_DATABASE_URL and MOVIEHUB_SECRET_KEY
 # Generate a key: uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
 
-uv run alembic upgrade head
+uv run alembic -c app/alembic.ini upgrade head
 uv run python -m app.scripts.create_admin   # interactive
 uv run uvicorn app.main:app --reload
 ```
@@ -49,9 +49,9 @@ Open <http://localhost:8000> and sign in with the admin account you just created
 Everything is `MOVIEHUB_*` and documented inline in `.env.example`. Two things to know:
 
 1. **`.env` seeds the first boot.** Values saved from `/admin-panel/settings/` live in the `site_settings` table and win over `.env` from then on. Change those in the panel, not the file.
-2. **Some values need a restart.** `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, `ENVIRONMENT`, upload limits, token lifetimes, and the email worker's retry/interval are env-only — the panel does not manage them.
+2. **Some values need a restart.** `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, `ENVIRONMENT`, token lifetimes, and the email worker's retry/interval are env-only — the panel does not manage them.
 
-The settings panel covers: site name, base URL, registration mode, email verification, minimum password length, all points values, and SMTP (host, port, username, password, TLS/SSL, from-address, from-name, support email) with a test-send button.
+The settings panel covers: site name, base URL, registration mode, email verification, minimum password length, all points values, and SMTP (host, port, username, password, SSL toggle, from-address, from-name, support email) with a test-send button.
 
 Production notes:
 
@@ -66,8 +66,9 @@ Production notes:
 **Migrations**
 
 ```bash
-uv run alembic revision --autogenerate -m "add column"
-uv run alembic upgrade head
+uv run alembic -c app/alembic.ini revision --autogenerate -m "add column"
+uv run alembic -c app/alembic.ini upgrade head
+# or: uv run moviehub --migrate
 ```
 
 Never `Base.metadata.create_all()` against a real database.
@@ -75,9 +76,9 @@ Never `Base.metadata.create_all()` against a real database.
 **Tests**
 
 ```bash
-uv run pytest -q            # 224 tests, ~47s
+uv run pytest -q            # 264 tests, ~99s
 uv run pytest tests/test_vault.py -q
-uv run pytest tests/test_social_*.py -q   # 24 social tests
+uv run pytest tests/test_social_*.py -q   # 26 social tests
 ```
 
 Integration-first: real routes, real (temporary SQLite) database, external services stubbed. Every bug fix lands with a test that would have caught it.
@@ -100,19 +101,19 @@ uv run python -m app.scripts.add_points user@example.com 500 "contest winner"
 ## Project layout
 
 ```
-app/
-  core/          config, async database, templating, security (Argon2, CSRF)
-  models/        38 tables — users, catalog, community, vault, email, tokens, audit, settings
-  services/      points, invitations, vault, email + worker, site_settings, media
-  routers/       public · auth · member · community · admin
-  dependencies/  current user, role gates, CSRF
-  scripts/       create_admin, import_imdb, add_points
-templates/       77 Jinja2 templates (public, auth, member, community, messaging, admin, emails, macros, components)
-static/          CSS overrides; Tailwind via CDN
-migrations/      21 Alembic revisions — head e2d4c8f7a1b3e5d9
-tests/           224 tests, 23 files
-docs/            PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
-                 IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
+app/                # importable package; owns templates, static, migrations, alembic.ini
+  core/             config, async database, templating, security (Argon2, CSRF)
+  models/           46 tables in total — users, catalog, community, vault, email, tokens, audit, settings, social
+  services/         points, invitations, vault, email + worker, site_settings, media, social, presence
+  routers/          public · auth · member · community · admin
+  dependencies/     current user, role gates, CSRF
+  scripts/          create_admin, import_imdb, add_points, seed_taxonomies
+  templates/        78 HTML + 6 TXT Jinja2 templates
+  static/           css/app.css, js/chat.js, images
+  migrations/       21 Alembic revisions — head e2d4c8f7a1b3e5d9
+tests/              264 tests, 24 files
+docs/               PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
+                    IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ```
 
 ---
@@ -148,7 +149,7 @@ docs/            PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
 Full guide in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md): PostgreSQL setup, nginx, systemd, Docker, health check (`/healthz`), backups, upgrade procedure, and the security checklist.
 
 ```bash
-git pull && uv sync && uv run alembic upgrade head
+git pull && uv sync && uv run alembic -c app/alembic.ini upgrade head
 sudo systemctl restart moviehub
 ```
 
@@ -160,12 +161,12 @@ sudo systemctl restart moviehub
 |---|---|
 | [PRD](docs/PRD.md) | Requirements, user flows, success metrics |
 | [Architecture](docs/ARCHITECTURE.md) | Stack, layout, auth, security headers, deployment |
-| [Database schema](docs/DATABASE_SCHEMA.md) | 38 tables, indexes, FKs, migration history |
+| [Database schema](docs/DATABASE_SCHEMA.md) | 46 tables, indexes, FKs, migration history |
 | [Design system](docs/DESIGN_SYSTEM.md) | Colors, type, components, accessibility |
 | [Implementation plan](docs/IMPLEMENTATION_PLAN.md) | Build phases and decision log |
 | [Testing](docs/TESTING.md) | Strategy, fixtures, coverage, debugging |
 | [Deployment](docs/DEPLOYMENT.md) | Production setup end to end |
-| [CLAUDE.md](CLAUDE.md) | Contributor and AI-assistant guide |
+| [AGENTS.md](AGENTS.md) | Agent/contributor guide (also [CLAUDE.md](CLAUDE.md)) |
 
 ---
 
@@ -174,10 +175,9 @@ sudo systemctl restart moviehub
 ```bash
 git checkout -b feature/name
 uv run pytest -q          # must be green
-uv run ruff format .
 ```
 
-Commit messages follow Conventional Commits. `.env` is gitignored and must never be committed.
+Commit messages follow Conventional Commits. `.env` is gitignored and must never be committed. No linter or formatter is configured in the project dependencies; match the surrounding style.
 
 ---
 

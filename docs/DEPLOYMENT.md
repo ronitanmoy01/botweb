@@ -2,14 +2,14 @@
 
 **Last updated:** December 2026  
 **Migration head:** `e2d4c8f7a1b3e5d9`  
-**Tests:** 224 passing
+**Tests:** 264 passing
 
 ## Before anything else
 
-`site_settings` is a database table, so a fresh deploy boots with `.env` values. Everything set in the admin **System settings** page is stored in that table and **overrides `.env` at startup**. Two consequences:
+`site_settings` is a database table, so a fresh deploy boots with `.env` values. Everything set in the admin **System settings** page is stored in that table and **takes precedence over `.env`** for the settings the panel manages (some are pushed onto the live config at startup, others are read from the table per request). Two consequences:
 
 1. If you change `MOVIEHUB_SITE_NAME` in `.env` after someone saved a site name in the panel, the panel wins. Change it in the panel, or delete the row.
-2. `.env` still owns what the panel cannot: `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, `ENVIRONMENT`, `UPLOADS_DIR`, `MAX_UPLOAD_BYTES`. Those need a redeploy/restart to change.
+2. `.env` still owns what the panel cannot: `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, `ENVIRONMENT`, and the other settings listed as env-only in `.env.example`. Those need a redeploy/restart to change.
 
 ## Production Setup
 
@@ -30,11 +30,12 @@ MOVIEHUB_MAIL_ENABLED=false                    # turn on after SMTP is verified
 MOVIEHUB_SITE_NAME=MovieHub
 MOVIEHUB_REGISTRATION_MODE=invite_only
 MOVIEHUB_REQUIRE_EMAIL_VERIFICATION=true
-MOVIEHUB_POINTS_PER_APPROVED_CONTRIBUTION=25
+MOVIEHUB_POINTS_PER_VAULT_LINK=25
+MOVIEHUB_POINTS_PER_APPROVED_TITLE=50
 MOVIEHUB_POINTS_PER_INVITED_MEMBER=1000
+MOVIEHUB_POINTS_PER_VERIFIED_REFERRAL=0
 MOVIEHUB_POINTS_PER_NAME_CHANGE=0
 MOVIEHUB_INVITATION_EXPIRY_HOURS=72
-MOVIEHUB_MAX_UPLOAD_BYTES=10485760
 
 # SMTP settings (also editable in admin panel; .env is fallback)
 MOVIEHUB_SMTP_HOST=smtp.gmail.com
@@ -75,8 +76,9 @@ uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
 # Create PostgreSQL database
 createdb moviehub
 
-# Run migrations (20 total, head f81e9a2b6c4d5)
-uv run alembic upgrade head
+# Run migrations (21 total, head e2d4c8f7a1b3e5d9)
+uv run alembic -c app/alembic.ini upgrade head
+# or: uv run moviehub --migrate
 
 # Create the first super admin (interactive)
 uv run python -m app.scripts.create_admin
@@ -91,13 +93,7 @@ Verified against PostgreSQL 16 and Neon. `asyncpg` is the driver; any `postgresq
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-**Multi-worker warning.** The email worker runs as an `asyncio` task inside the app. With `--workers 4` you get four workers polling the same `email_outbox`, so a given message can be picked up twice. Pick one:
-
-- Run **one** app process and scale vertically (fine for this workload), or
-- Run the app with N workers and start **one** extra process that only drains mail (a small script calling `email_worker.worker_loop(stop_event)`), or
-- Add a `SELECT … FOR UPDATE SKIP LOCKED` claim in `drain_once()` before scaling workers.
-
-Until one of those is in place, `--workers 1`.
+**Multi-worker warning.** Two things run in-process: the email worker and the SSE dispatcher. On PostgreSQL, email claiming already uses `SELECT … FOR UPDATE SKIP LOCKED`, so a message is not picked up twice; on SQLite (dev) it is a plain status flip. The SSE dispatcher is still in-process, so live events do not cross workers. For real-time features run **one** app process (`--workers 1`); otherwise you can scale workers but users' streams split across them.
 
 ### 4. Reverse Proxy (nginx)
 
@@ -108,8 +104,6 @@ server {
 
     ssl_certificate /path/to/cert.pem;
     ssl_certificate_key /path/to/key.pem;
-
-    client_max_body_size 10M;   # keep in step with MOVIEHUB_MAX_UPLOAD_BYTES
 
     location / {
         proxy_pass http://127.0.0.1:8000;
@@ -133,13 +127,8 @@ server {
     }
 
     location /static/ {
-        alias /path/to/botweb/static/;
+        alias /path/to/botweb/app/static/;
         expires 30d;
-    }
-
-    location /uploads/ {
-        alias /path/to/botweb/uploads/;
-        expires 7d;
     }
 }
 ```
@@ -177,22 +166,7 @@ sudo systemctl start moviehub
 
 ## Docker Deployment
 
-`Dockerfile`:
-
-```dockerfile
-FROM python:3.12-slim
-
-WORKDIR /app
-
-RUN pip install --no-cache-dir uv
-
-COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev
-
-COPY . .
-
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
-```
+The repository's `Dockerfile` is the source of truth. It installs `uv`, syncs the locked runtime dependencies, copies the app, records build information, and its `CMD` runs `uv run alembic -c app/alembic.ini upgrade head` before starting uvicorn on port 8000.
 
 The image records its commit, branch and build time into `build_info.json` and then
 deletes `.git`, so the admin System Information page can show what is actually running.
@@ -214,8 +188,6 @@ services:
     environment:
       - MOVIEHUB_ENVIRONMENT=production
       - MOVIEHUB_DATABASE_URL=postgresql+asyncpg://user:pass@db:5432/moviehub
-    volumes:
-      - ./uploads:/app/uploads
     depends_on:
       - db
 
@@ -232,7 +204,7 @@ volumes:
   pgdata:
 ```
 
-Migrations are not automatic: run `docker compose run --rm web uv run alembic upgrade head` before the first start, and on every deploy that adds a migration.
+The container's `CMD` applies migrations on start. To do it explicitly (e.g. before first start, or from a job): `docker compose run --rm web uv run alembic -c app/alembic.ini upgrade head`.
 
 ## Email (SMTP)
 
@@ -272,9 +244,6 @@ If mail is misconfigured the site still works: the worker logs a warning and doe
 ```bash
 # Database — site_settings, points ledger, users, contributions all live here
 pg_dump moviehub > backup_$(date +%Y%m%d).sql
-
-# Uploads (posters/backdrops)
-tar -czf uploads_$(date +%Y%m%d).tar.gz uploads/
 ```
 
 The database is the source of truth. `.env` should be backed up separately in a secret store — losing it does not lose data, but you will need to regenerate the secret key (which logs everyone out).
@@ -284,7 +253,7 @@ The database is the source of truth. `.env` should be backed up separately in a 
 ```bash
 git pull
 uv sync
-uv run alembic upgrade head
+uv run alembic -c app/alembic.ini upgrade head
 sudo systemctl restart moviehub
 ```
 
@@ -296,14 +265,14 @@ Restarting re-reads `site_settings` at startup, so admin-panel values are re-app
 - Mail queue depth and failures: `/admin-panel/email/log/`
 - Admin activity: `/admin-panel/audit/`
 - View counts: `/admin-panel/analytics/`
-- Disk: `uploads/` grows with posters; monitor free space
 - DB: connection pool tuning via `asyncpg` connect args if you see exhaustion under load
 
 ## Known Production Gaps
 
 | Gap | Impact | Workaround |
 |---|---|---|
-| Email worker is per-process | Duplicate sends with `--workers > 1` | Run one app process (default guidance above) |
+| SSE dispatcher is in-process | Live events split across `--workers > 1` | Run one app process, or add a Redis Pub/Sub `EventDispatcher` |
+| Email worker runs per process | Extra polling; duplicates are prevented by `SKIP LOCKED` on PostgreSQL | Run one app process |
 | SMTP password plaintext in DB | DB reader can see it | Leave panel password blank, use `.env` |
 | Tailwind/HTMX from CDN | Third-party dependency at runtime, CSP needs `unsafe-inline` | Compile Tailwind standalone CLI, vendor HTMX with SRI |
 | IMDb scraper uses curl-cffi | Cloudflare changes can break imports | Falls back to manual fields; or add a TMDB API key |
