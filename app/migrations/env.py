@@ -6,14 +6,15 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
-from app.core.database import Base, get_database_url
+from app.core.database import Base, engine_connect_args, get_database_url
 import app.models  # noqa: F401  registers every model on Base.metadata
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
+_db_url = get_database_url()
 # Escape % so configparser doesn't choke on URL-encoded passwords.
-config.set_main_option("sqlalchemy.url", get_database_url().replace("%", "%%"))
+config.set_main_option("sqlalchemy.url", _db_url.replace("%", "%%"))
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
@@ -70,6 +71,7 @@ async def run_async_migrations() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=engine_connect_args(_db_url),
     )
 
     async with connectable.connect() as connection:

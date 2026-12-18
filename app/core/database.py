@@ -35,10 +35,15 @@ def get_database_url() -> str:
     return _drop_asyncpg_unknown_params(get_settings().database_url)
 
 
+def engine_connect_args(url: str) -> dict:
+    """asyncpg needs TLS asked for explicitly; libpq-style sslmode was stripped above."""
+    return {} if url.startswith("sqlite") else {"ssl": "require"}
+
+
 _url = get_database_url()
 # shortcut: SQLite uses NullPool (no pooled connections across event loops), PostgreSQL uses a pool; revisit if SQLite serves real traffic
 # pool_timeout only applies to a real pool; NullPool (SQLite) rejects it.
-_engine_kwargs = {"poolclass": NullPool} if _url.startswith("sqlite") else {"pool_pre_ping": True, "connect_args": {"ssl": "require"}, "pool_timeout": 30}
+_engine_kwargs = {"poolclass": NullPool} if _url.startswith("sqlite") else {"pool_pre_ping": True, "connect_args": engine_connect_args(_url), "pool_timeout": 30}
 engine = create_async_engine(_url, **_engine_kwargs)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 

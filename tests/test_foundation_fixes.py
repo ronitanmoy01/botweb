@@ -4,7 +4,7 @@ import re
 
 from sqlalchemy import select
 
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, engine_connect_args
 from app.core.templating import _person_links
 from app.models.catalog import Movie, Review
 from app.models.user import User
@@ -36,6 +36,12 @@ def test_sqlite_foreign_key_cascade_deletes_reviews():
             assert await session.scalar(select(Review.id).where(Review.id == review_id)) is None
 
     asyncio.run(run())
+
+
+def test_engine_connect_args_require_ssl_for_postgres():
+    """Alembic shares the app's TLS setting; SQLite connections need none."""
+    assert engine_connect_args("postgresql+asyncpg://u:p@host/db") == {"ssl": "require"}
+    assert engine_connect_args("sqlite+aiosqlite:///moviehub.db") == {}
 
 
 def test_person_links_escapes_script_tag_in_names():
