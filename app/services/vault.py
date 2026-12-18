@@ -16,6 +16,7 @@ from app.models.community import PointsReason
 from app.models.user import Role, User
 from app.models.vault import VaultKind, VaultLink, VaultStatus
 from app.services import points
+from app.services.validation import safe_url
 
 STAFF_ROLES = frozenset({Role.SUPER_ADMIN, Role.ADMIN, Role.EDITOR})
 
@@ -157,6 +158,59 @@ async def imdb_link_for(session: AsyncSession, *, movie_id=None, series_id=None)
 def kind_for(url: str) -> str:
     """An imdb.com link is the identity link; everything else is a file source."""
     return VaultKind.IMDB if "imdb.com" in url.lower() else VaultKind.FILE
+
+
+async def replace_admin_links(
+    session, admin: User, *, movie_id=None, series_id=None, labels=(), urls=(), ids=(), remove=()
+) -> None:
+    """Save the admin's edits: delete ticked links, update the rest, add new rows.
+
+    The form sends one label, one url and one link id per row, in order. Blanking
+    a url removes that row; a row with no id is a new link.
+    """
+    keep: list[tuple[str, str, str]] = []  # (link_id, label, url) in form order
+    for link_id, label, url in zip(list(ids), list(labels), list(urls)):
+        url = normalise_url(url)
+        if not url or not safe_url(url):
+            continue
+        keep.append((str(link_id).strip(), label.strip()[:100], url[:500]))
+
+    edited_ids = {link_id for link_id, _, _ in keep if link_id}
+    for link in await approved_for(session, movie_id=movie_id, series_id=series_id):
+        if str(link.id) not in edited_ids or str(link.id) in set(remove):
+            await session.delete(link)
+        else:
+            _, label, url = next(row for row in keep if row[0] == str(link.id))
+            link.label, link.url, link.kind = label or "Link", url, kind_for(url)
+
+    await add_admin_links(
+        session, admin, movie_id=movie_id, series_id=series_id,
+        labels=[label for link_id, label, _ in keep if not link_id],
+        urls=[url for link_id, _, url in keep if not link_id],
+    )
+
+
+async def add_admin_links(session, admin: User, *, movie_id=None, series_id=None, labels=(), urls=()) -> None:
+    """Admin-added vault links go straight to APPROVED — the admin is the reviewer."""
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    for label, url in parse_links(list(labels), list(urls)):
+        if not safe_url(url):
+            continue
+        session.add(
+            VaultLink(
+                movie_id=movie_id,
+                series_id=series_id,
+                url=url[:500],
+                label=label or "Link",
+                kind=kind_for(url),
+                added_by=admin.id,
+                status=VaultStatus.APPROVED,
+                reviewed_by=admin.id,
+                reviewed_at=now,
+            )
+        )
 
 
 async def discard_draft(session: AsyncSession, *, movie_id=None, series_id=None) -> bool:

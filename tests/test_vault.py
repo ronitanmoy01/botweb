@@ -482,7 +482,8 @@ def test_vault_removed_link_disappears(client):
     queue = client.get("/admin-panel/vault/")
     client.post(f"/admin-panel/vault/{link.id}/remove/", data={"csrf_token": _csrf(queue.text)}, follow_redirects=False)
 
-    assert "Secure Vault" not in client.get("/movie/pruned-film/").text
+    # Signed-in members still see the vault's suggest box, but the removed link is gone.
+    assert link.url not in client.get("/movie/pruned-film/").text
 
 
 def test_admin_can_add_a_link_directly(client):
@@ -687,6 +688,74 @@ def test_vault_hidden_with_fewer_than_two_approved_links(client):
     assert "Secure Vault" not in html
 
 
+def test_signed_in_user_sees_suggest_form_on_title_with_no_links(client):
+    """A freshly created or imported title has no vault links yet, but signed-in
+    members must still see the vault so they can suggest the first one."""
+    _seed(f"suggester@{_HOST}")
+    _publish("Empty Film", "empty-film")
+    _login(client, f"suggester@{_HOST}")
+
+    html = client.get("/movie/empty-film/").text
+    assert "Secure Vault" in html
+    assert "Suggest a link" in html
+    assert "/movie/empty-film/suggest-link/" in html
+    assert "Show links" not in html, "no link list to reveal when there is nothing approved"
+
+
+def test_signed_in_user_sees_suggest_form_on_series_with_no_links(client):
+    _seed(f"ssuggester@{_HOST}")
+    _publish_series("Empty Series", "empty-series")
+    _login(client, f"ssuggester@{_HOST}")
+
+    html = client.get("/series/empty-series/").text
+    assert "Secure Vault" in html
+    assert "/series/empty-series/suggest-link/" in html
+
+
+def test_admin_new_movie_without_category_gets_movies_default(client):
+    _seed(f"newadmin@{_HOST}", role=Role.ADMIN)
+    _login(client, f"newadmin@{_HOST}")
+
+    page = client.get("/admin-panel/movies/new/")
+    response = client.post(
+        "/admin-panel/movies/new/",
+        data={"csrf_token": _csrf(page.text), "title": "Default Cat Film", "status": "published"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+
+    movie = _movie_by_title("Default Cat Film")
+    assert movie is not None
+    categories = asyncio.run(_categories_of(Movie, movie.id))
+    assert categories == ["Movies"]
+
+
+def test_admin_new_series_without_category_gets_series_default(client):
+    _seed(f"newseriesadmin@{_HOST}", role=Role.ADMIN)
+    _login(client, f"newseriesadmin@{_HOST}")
+
+    page = client.get("/admin-panel/series/new/")
+    response = client.post(
+        "/admin-panel/series/new/",
+        data={"csrf_token": _csrf(page.text), "title": "Default Cat Series", "status": "published"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+
+    async def categories() -> list[str]:
+        async with SessionLocal() as session:
+            series = await session.scalar(select(Series).where(Series.title == "Default Cat Series"))
+            return [c.name for c in series.categories] if series else []
+
+    assert asyncio.run(categories()) == ["Series"]
+
+
+async def _categories_of(model, title_id) -> list[str]:
+    async with SessionLocal() as session:
+        item = await session.get(model, title_id)
+        return [c.name for c in item.categories] if item else []
+
+
 def test_vault_shows_two_approved_links_with_adder_name(client):
     adder = _seed(f"adder@{_HOST}")
     _publish("Full Film", "full-film", with_links=2, adder=adder)
@@ -889,6 +958,30 @@ def test_series_page_shows_vault_links_like_a_movie_page(client):
 def test_series_page_hides_vault_with_fewer_than_two_approved_links(client):
     _publish_series("Sparse Series", "sparse-series", with_links=1, adder=_seed(f"ssparse@{_HOST}"))
     assert "Secure Vault" not in client.get("/series/sparse-series/").text
+
+
+def test_title_with_only_imdb_link_shows_no_links_message(client):
+    """IMDb links are metadata, not downloads: a signed-in member on a title whose
+    only approved link is the IMDb one must see the 'no links' message, not an
+    empty Show-links list."""
+    adder = _seed(f"imdbonly@{_HOST}")
+    movie = _publish("Imdb Only Film", "imdb-only-film", with_links=0, adder=adder)
+
+    async def add() -> None:
+        async with SessionLocal() as session:
+            session.add(VaultLink(
+                movie_id=movie.id, url=_IMDB, label="IMDb", kind="imdb",
+                added_by=adder, status=VaultStatus.APPROVED,
+            ))
+            await session.commit()
+
+    asyncio.run(add())
+    _login(client, f"imdbonly@{_HOST}")
+
+    html = client.get("/movie/imdb-only-film/").text
+    assert "Show links" not in html
+    assert "No links to show yet" in html
+    assert "Suggest a link" in html
 
 
 def test_series_page_shows_community_rating_button_and_modal(client):

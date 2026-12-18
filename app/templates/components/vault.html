@@ -1,4 +1,4 @@
-{% if vault_links and vault_links|length >= 2 %}
+{% if (vault_links and vault_links|length >= 2) or current_user %}
 <div class="mt-12 mb-8 max-w-3xl mx-auto">
   <div class="rounded-lg border border-white/10 bg-card p-5">
     <h2 class="mb-3 text-lg font-semibold flex items-center gap-2">
@@ -7,14 +7,16 @@
     </h2>
     <p class="mb-4 text-sm text-gray-400">Downloads and direct links verified by our community. Click to reveal.</p>
 
+    {# IMDb links are identity metadata, not downloads — only real links get listed. #}
+    {% set file_links = vault_links | rejectattr('kind', 'equalto', 'imdb') | list %}
+    {% if file_links %}
     <button onclick="document.getElementById('vaultLinks').classList.toggle('hidden')"
             class="mb-4 rounded-lg bg-cyan-500/10 px-4 py-2 text-sm font-semibold text-cyan-400 hover:bg-cyan-500/20 transition-colors">
       Show links
     </button>
 
     <div id="vaultLinks" class="hidden space-y-2">
-    {% for link in vault_links %}
-    {% if link.kind != 'imdb' %}
+    {% for link in file_links %}
     <div class="flex items-center justify-between gap-3 rounded border border-white/5 bg-surface/50 p-3">
       <div class="flex-1">
         <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer"
@@ -27,9 +29,11 @@
         {% endif %}
       </div>
     </div>
-    {% endif %}
     {% endfor %}
   </div>
+  {% else %}
+  <p class="mb-1 text-sm text-gray-500">No links to show yet — be the first to suggest one below.</p>
+  {% endif %}
 
   {% if current_user %}
   <details class="mt-4 rounded border border-white/10 bg-surface/30 p-3">

@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.core.config import BASE_DIR, get_settings
+from app.core.config import APP_DIR, BASE_DIR, get_settings
 from app.core.templating import templates
 from app.dependencies.auth import get_current_user
 from app.routers import health, seo
@@ -123,10 +123,7 @@ def create_app() -> FastAPI:
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         return response
 
-    app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
-    uploads_dir = get_settings().uploads_dir
-    if uploads_dir.exists():
-        app.mount("/uploads", StaticFiles(directory=uploads_dir), name="uploads")
+    app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
     app.include_router(home.router)
     app.include_router(catalog.router)
     app.include_router(person.router)

@@ -14,7 +14,7 @@
   {% include "components/form_errors.html" %}
   {% endif %}
 
-  <form method="post" enctype="multipart/form-data" class="mt-6 space-y-6">
+  <form method="post" class="mt-6 space-y-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
     <div>
@@ -112,19 +112,35 @@
     </div>
 
     <div>
-      <label class="block text-sm font-semibold">Poster</label>
-      <input type="file" name="poster" accept="image/*" class="mt-1 w-full text-sm text-gray-300">
-      {% if movie and movie.poster_path %}
-      <p class="mt-1 text-xs text-gray-400">Current: {{ movie.poster_path }}</p>
-      {% endif %}
+      <label class="block text-sm font-semibold">Poster URL</label>
+      <input type="url" name="poster_url" value="{{ movie.poster_path if movie and movie.poster_path and movie.poster_path.startswith('http') else '' }}" placeholder="https://..." class="mt-1 w-full rounded-lg border border-white/10 bg-card px-4 py-2 text-white focus:border-accent focus:outline-none">
+      <p class="mt-1 text-xs text-gray-400">Direct HTTPS image link (same as an avatar URL). Leave blank to remove the image.</p>
+      <img id="posterPreview" src="{{ movie.poster_path|poster_url if movie and movie.poster_path else '' }}" alt="Poster preview" class="mt-2 h-32 rounded object-cover {% if not (movie and movie.poster_path) %}hidden{% endif %}">
     </div>
 
     <div>
-      <label class="block text-sm font-semibold">Backdrop</label>
-      <input type="file" name="backdrop" accept="image/*" class="mt-1 w-full text-sm text-gray-300">
-      {% if movie and movie.backdrop_path %}
-      <p class="mt-1 text-xs text-gray-400">Current: {{ movie.backdrop_path }}</p>
-      {% endif %}
+      <label class="block text-sm font-semibold">Backdrop URL</label>
+      <input type="url" name="backdrop_url" value="{{ movie.backdrop_path if movie and movie.backdrop_path and movie.backdrop_path.startswith('http') else '' }}" placeholder="https://..." class="mt-1 w-full rounded-lg border border-white/10 bg-card px-4 py-2 text-white focus:border-accent focus:outline-none">
+      <p class="mt-1 text-xs text-gray-400">Direct HTTPS image link. Leave blank to remove the image.</p>
+      <img id="backdropPreview" src="{{ movie.backdrop_path|poster_url if movie and movie.backdrop_path else '' }}" alt="Backdrop preview" class="mt-2 h-32 rounded object-cover {% if not (movie and movie.backdrop_path) %}hidden{% endif %}">
+    </div>
+
+    <div>
+      <label class="block text-sm font-semibold">Vault links</label>
+      <p class="mt-1 text-xs text-gray-400">Watch/download links shown in the Secure Vault (at least 2 links). New links are approved immediately. Clear a URL or tick Remove to delete a link.</p>
+      <div id="vaultRows" class="mt-2 space-y-2">
+        {% for link in vault_links %}
+        <div class="grid gap-2 sm:grid-cols-[1fr_2fr_auto] sm:items-center">
+          <input type="hidden" name="vault_ids" value="{{ link.id }}">
+          <input type="text" name="vault_labels" value="{{ link.label }}" placeholder="Label (e.g. Server 1)" class="rounded border border-white/10 bg-surface px-3 py-2 text-sm text-white">
+          <input type="url" name="vault_urls" value="{{ link.url }}" placeholder="https://..." class="rounded border border-white/10 bg-surface px-3 py-2 text-sm text-white">
+          <label class="flex items-center gap-1 text-xs text-gray-400">
+            <input type="checkbox" name="vault_remove" value="{{ link.id }}" class="h-4 w-4"> Remove
+          </label>
+        </div>
+        {% endfor %}
+      </div>
+      <button type="button" onclick="addVaultRow()" class="mt-2 rounded border border-white/10 px-3 py-1.5 text-sm font-semibold hover:bg-white/5">+ Add link</button>
     </div>
 
     <div class="grid gap-4 sm:grid-cols-2">
@@ -164,4 +180,29 @@
   </form>
   {% endif %}
 </section>
+
+<script>
+function addVaultRow() {
+  const row = document.createElement('div');
+  row.className = 'grid gap-2 sm:grid-cols-[1fr_2fr_auto] sm:items-center';
+  row.innerHTML = '<input type="hidden" name="vault_ids" value="">'
+    + '<input type="text" name="vault_labels" placeholder="Label (e.g. Server 1)" class="rounded border border-white/10 bg-surface px-3 py-2 text-sm text-white">'
+    + '<input type="url" name="vault_urls" placeholder="https://..." class="rounded border border-white/10 bg-surface px-3 py-2 text-sm text-white">'
+    + '<button type="button" onclick="this.parentElement.remove()" class="rounded border border-white/10 px-3 py-1.5 text-xs text-gray-400 hover:bg-white/5">Remove</button>';
+  document.getElementById('vaultRows').appendChild(row);
+}
+document.querySelectorAll('input[name="poster_url"], input[name="backdrop_url"]').forEach(function (input) {
+  const img = document.getElementById(input.name === 'poster_url' ? 'posterPreview' : 'backdropPreview');
+  input.addEventListener('input', function () {
+    const url = input.value.trim();
+    if (url) {
+      img.src = url;
+      img.classList.remove('hidden');
+    } else {
+      img.removeAttribute('src');
+      img.classList.add('hidden');
+    }
+  });
+});
+</script>
 {% endblock %}

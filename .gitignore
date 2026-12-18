@@ -8,3 +8,6 @@ uploads/
 .python-version.local
 graphify-out/
 build_info.json
+*.egg-info/
+dist/
+build/

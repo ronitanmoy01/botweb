@@ -25,9 +25,6 @@ ARG GIT_COMMIT=
 ARG GIT_BRANCH=
 RUN uv run python -c "from app.services.system_info import write_build_info; write_build_info()" && rm -rf .git
 
-# Persist uploaded media outside the image layer
-VOLUME /app/uploads
-
 # Apply migrations then launch the app
 EXPOSE 8000
-CMD ["sh", "-c", "uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "uv run alembic -c app/alembic.ini upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000"]

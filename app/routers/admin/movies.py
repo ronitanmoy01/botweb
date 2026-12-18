@@ -2,19 +2,19 @@ import asyncio
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.templating import templates
 from app.dependencies.auth import check_csrf, get_csrf_token, require_roles
 from app.models.catalog import Category, Comment, Country, Favorite, Genre, Language, Movie, MovieStatus, Review, Watchlist
 from app.models.user import ADMIN_ROLES, User
+from app.services import vault
 from app.services.admin_log import log_action, record_slug_change
-from app.services.media import save_upload, slugify, unique_slug
+from app.services.media import image_url, slugify, unique_slug
 from app.services.validation import clean_status, safe_url, valid_uuids
 
 router = APIRouter(include_in_schema=False, prefix="/admin-panel/movies")
@@ -41,11 +41,23 @@ async def _pick(session: AsyncSession, model, ids: list[str]) -> list:
     return list((await session.scalars(select(model).where(model.id.in_(parsed)))).all())
 
 
-async def _set_taxonomies(session, movie: Movie, genre_ids, category_ids, language_ids, country_ids) -> None:
+async def _default_category(session: AsyncSession, name: str) -> Category:
+    category = await session.scalar(select(Category).where(Category.name == name))
+    if category is None:
+        category = Category(name=name, slug=await unique_slug(session, Category, slugify(name)))
+        session.add(category)
+    return category
+
+
+async def _set_taxonomies(session, movie: Movie, genre_ids, category_ids, language_ids, country_ids,
+                          default_category: str | None = None) -> None:
     movie.genres = await _pick(session, Genre, genre_ids)
     movie.categories = await _pick(session, Category, category_ids)
     movie.languages = await _pick(session, Language, language_ids)
     movie.countries = await _pick(session, Country, country_ids)
+    # A title with no category never shows in category pages, so default to Movies/Series.
+    if not movie.categories and default_category:
+        movie.categories = [await _default_category(session, default_category)]
 
 
 def _numbers(release_year: str, runtime_minutes: str, rating: str, errors: list[str]) -> tuple[int | None, int | None, float | None]:
@@ -61,21 +73,12 @@ def _numbers(release_year: str, runtime_minutes: str, rating: str, errors: list[
     return year, runtime, score
 
 
-async def _store_image(upload: UploadFile | None, errors: list[str]) -> str | None:
-    if not (upload and upload.filename):
-        return None
-    try:
-        settings = get_settings()
-        return await save_upload(upload, settings.uploads_dir, settings.max_upload_bytes)
-    except ValueError as e:
-        errors.append(str(e))
-        return None
-
-
 async def _render_form(request: Request, session: AsyncSession, movie: Movie | None, **extra) -> HTMLResponse:
+    vault_links = await vault.approved_for(session, movie_id=movie.id) if movie else []
     context = {
         "page_title": "Edit movie" if movie else "Add movie",
         "movie": movie,
+        "vault_links": vault_links,
         **await _options(session),
         "csrf_token": get_csrf_token(request),
         **extra,
@@ -158,8 +161,10 @@ async def movie_create(
     trailer_url: str = Form(""),
     short_description: str = Form(""),
     description: str = Form(""),
-    poster: UploadFile | None = None,
-    backdrop: UploadFile | None = None,
+    poster_url: str = Form(""),
+    backdrop_url: str = Form(""),
+    vault_labels: list[str] = Form([]),
+    vault_urls: list[str] = Form([]),
     genre_ids: list[str] = Form([]),
     category_ids: list[str] = Form([]),
     language_ids: list[str] = Form([]),
@@ -178,8 +183,8 @@ async def movie_create(
     year, runtime, score = _numbers(release_year, runtime_minutes, rating, errors)
     if trailer_url.strip() and not safe_url(trailer_url):
         errors.append("Trailer URL must be a valid http(s) link")
-    poster_path = await _store_image(poster, errors)
-    backdrop_path = await _store_image(backdrop, errors)
+    poster_path = image_url(poster_url, "Poster URL", errors)
+    backdrop_path = image_url(backdrop_url, "Backdrop URL", errors)
     if errors:
         return await _render_form(request, session, None, errors=errors, status_code=400)
 
@@ -202,8 +207,10 @@ async def movie_create(
         is_exclusive=is_exclusive,
         published_at=_utcnow() if status == MovieStatus.PUBLISHED else None,
     )
-    await _set_taxonomies(session, movie, genre_ids, category_ids, language_ids, country_ids)
+    await _set_taxonomies(session, movie, genre_ids, category_ids, language_ids, country_ids, default_category="Movies")
     session.add(movie)
+    await session.flush()
+    await vault.add_admin_links(session, admin, movie_id=movie.id, labels=vault_labels, urls=vault_urls)
     log_action(session, admin, "movie.create", target=movie.title)
     await session.commit()
     request.session["flash_message"] = "Movie created successfully"
@@ -236,8 +243,12 @@ async def movie_update(
     trailer_url: str = Form(""),
     short_description: str = Form(""),
     description: str = Form(""),
-    poster: UploadFile | None = None,
-    backdrop: UploadFile | None = None,
+    poster_url: str = Form(""),
+    backdrop_url: str = Form(""),
+    vault_labels: list[str] = Form([]),
+    vault_urls: list[str] = Form([]),
+    vault_ids: list[str] = Form([]),
+    vault_remove: list[str] = Form([]),
     genre_ids: list[str] = Form([]),
     category_ids: list[str] = Form([]),
     language_ids: list[str] = Form([]),
@@ -260,8 +271,8 @@ async def movie_update(
     year, runtime, score = _numbers(release_year, runtime_minutes, rating, errors)
     if trailer_url.strip() and not safe_url(trailer_url):
         errors.append("Trailer URL must be a valid http(s) link")
-    new_poster = await _store_image(poster, errors)
-    new_backdrop = await _store_image(backdrop, errors)
+    new_poster = image_url(poster_url, "Poster URL", errors)
+    new_backdrop = image_url(backdrop_url, "Backdrop URL", errors)
     if errors:
         return await _render_form(request, session, movie, errors=errors, status_code=400)
 
@@ -283,13 +294,15 @@ async def movie_update(
     movie.status = status
     movie.is_featured = is_featured
     movie.is_exclusive = is_exclusive
-    if new_poster:
-        movie.poster_path = new_poster
-    if new_backdrop:
-        movie.backdrop_path = new_backdrop
+    movie.poster_path = new_poster
+    movie.backdrop_path = new_backdrop
     if status == MovieStatus.PUBLISHED and not was_published:
         movie.published_at = _utcnow()
-    await _set_taxonomies(session, movie, genre_ids, category_ids, language_ids, country_ids)
+    await _set_taxonomies(session, movie, genre_ids, category_ids, language_ids, country_ids, default_category="Movies")
+    await vault.replace_admin_links(
+        session, admin, movie_id=movie.id,
+        labels=vault_labels, urls=vault_urls, ids=vault_ids, remove=vault_remove,
+    )
 
     await session.commit()
     request.session["flash_message"] = "Movie updated successfully"

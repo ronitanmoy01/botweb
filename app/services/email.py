@@ -16,14 +16,14 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import BASE_DIR, get_settings
+from app.core.config import APP_DIR, get_settings
 from app.models.email import EmailOutbox
 
 logger = logging.getLogger(__name__)
 
 # HTML templates are auto-escaped; .txt twins render plain text unescaped.
 _email_env = Environment(
-    loader=FileSystemLoader(str(BASE_DIR / "templates" / "emails")),
+    loader=FileSystemLoader(str(APP_DIR / "templates" / "emails")),
     autoescape=select_autoescape(default=False, enabled_extensions=("html",)),
     trim_blocks=True,
     lstrip_blocks=True,

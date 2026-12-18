@@ -11,11 +11,11 @@ import json
 import os
 import platform
 import sys
-import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
 from app.core.config import BASE_DIR, get_settings
+from app.version import __version__
 
 _UNKNOWN = "unknown"
 _GITHUB = "https://github.com/ronitanmoy01/botweb"
@@ -143,11 +143,7 @@ def _version() -> str:
     baked = os.environ.get("APP_VERSION", "").strip()
     if baked:
         return baked
-    try:
-        with (BASE_DIR / "pyproject.toml").open("rb") as handle:
-            return str(tomllib.load(handle)["project"]["version"])
-    except (OSError, KeyError, tomllib.TOMLDecodeError):
-        return _UNKNOWN
+    return __version__
 
 
 def _database() -> str:

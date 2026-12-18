@@ -6,6 +6,8 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+# Bundled resources (templates, static, migrations, alembic.ini) live inside the app package so the wheel carries them.
+APP_DIR = Path(__file__).resolve().parents[1]
 DEV_SECRET_KEY = "dev-only-insecure-change-me"
 MIN_PASSWORD_LENGTH = 12
 MAX_PASSWORD_LENGTH = 128  # caps the work a single request can force on the password hasher
@@ -19,8 +21,6 @@ class Settings(BaseSettings):
     # SQLite is the local fallback; set MOVIEHUB_DATABASE_URL to postgresql+asyncpg://... for PostgreSQL.
     database_url: str = f"sqlite+aiosqlite:///{(BASE_DIR / 'moviehub.db').as_posix()}"
     site_name: str = "MovieHub"
-    uploads_dir: Path = BASE_DIR / "uploads"
-    max_upload_bytes: int = 10 * 1024 * 1024
 
     # ---- Passwords ----
     # Minimum length enforced on registration and password change.

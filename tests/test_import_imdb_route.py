@@ -95,3 +95,63 @@ def test_import_imdb_saves_movie(client, monkeypatch):
             return len((await session.scalars(select(Movie))).all())
 
     assert asyncio.run(count()) == 1
+
+
+def test_import_imdb_assigns_movies_category(client, monkeypatch):
+    from app.models.catalog import Category
+
+    _seed("importcat@example.com", Role.ADMIN)
+    _login(client, "importcat@example.com")
+
+    import app.scripts.import_imdb as imp
+
+    class FakeV2:
+        def get_title_details(self, url):
+            return _fake_title()
+
+    monkeypatch.setattr(imp, "load_v2", lambda: FakeV2())
+
+    csrf = _csrf(client.get("/admin-panel/movies/").text)
+    response = client.post(
+        "/admin-panel/movies/import-imdb/",
+        data={"url": "https://www.imdb.com/title/tt1375666/", "csrf_token": csrf},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+
+    async def categories() -> list[str]:
+        async with SessionLocal() as session:
+            movie = await session.scalar(select(Movie).where(Movie.title == "Inception"))
+            return [c.name for c in movie.categories] if movie else []
+
+    assert asyncio.run(categories()) == ["Movies"]
+
+
+def test_import_imdb_assigns_series_category(client, monkeypatch):
+    from app.models.catalog import Series
+
+    _seed("importcat2@example.com", Role.ADMIN)
+    _login(client, "importcat2@example.com")
+
+    import app.scripts.import_imdb as imp
+
+    class FakeV2:
+        def get_title_details(self, url):
+            return _fake_title(is_series=True)
+
+    monkeypatch.setattr(imp, "load_v2", lambda: FakeV2())
+
+    csrf = _csrf(client.get("/admin-panel/series/").text)
+    response = client.post(
+        "/admin-panel/series/import-imdb/",
+        data={"url": "https://www.imdb.com/title/tt1375666/", "csrf_token": csrf},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+
+    async def categories() -> list[str]:
+        async with SessionLocal() as session:
+            series = await session.scalar(select(Series).where(Series.title == "Inception"))
+            return [c.name for c in series.categories] if series else []
+
+    assert asyncio.run(categories()) == ["Series"]

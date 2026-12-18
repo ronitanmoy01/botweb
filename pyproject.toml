@@ -1,6 +1,6 @@
 [project]
 name = "moviehub"
-version = "0.1.0"
+dynamic = ["version"]
 description = "MovieHub: movie discovery site and CMS built with FastAPI and Jinja2"
 requires-python = ">=3.12"
 dependencies = [
@@ -15,7 +15,6 @@ dependencies = [
     "httpx>=0.28.1",
     "itsdangerous>=2.2.0",
     "jinja2>=3.1.6",
-    "pillow>=13.0.0",
     "pwdlib[argon2]>=0.3.1",
     "pydantic-settings>=2.16.2",
     "pyjwt>=2.15.1",
@@ -25,8 +24,27 @@ dependencies = [
     "uvicorn[standard]>=0.54.0",
 ]
 
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+version = { attr = "app.version.__version__" }
+
+[project.scripts]
+moviehub = "app.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["alembic.ini"]
+"app.templates" = ["**/*.html", "**/*.txt"]
+"app.static" = ["**/*"]
+"app.migrations" = ["**/*.py", "README"]
+
 [tool.uv]
-package = false
+package = true
 
 [dependency-groups]
 dev = [

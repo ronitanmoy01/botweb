@@ -5,9 +5,9 @@ Usage:
     uv run python -m app.scripts.import_imdb tt6751668 tt0944947
 
 Each title is fetched straight from IMDb by the v2 GraphQL scraper
-(imdb-v2.py at the repo root, loaded via importlib because of the hyphen),
-then saved as published. A title with the same name and release year that
-already exists is skipped, so re-running is safe.
+(imdb_v2.py bundled inside app/scripts/), then saved as published. A title
+with the same name and release year that already exists is skipped, so
+re-running is safe.
 """
 
 import argparse
@@ -28,14 +28,11 @@ from app.core.database import SessionLocal, engine
 from app.models.catalog import Category, Country, Genre, Language, Movie, MovieStatus, Series
 from app.services.media import slugify, unique_slug
 
-V2_PATH = Path(__file__).resolve().parent.parent.parent / "imdb-v2.py"
-# Scraped posters come from IMDb, not from a user upload — cap them independently of
-# max_upload_bytes (that limit is for form uploads, and IMDb posters routinely exceed it).
-MAX_POSTER_BYTES = 10 * 1024 * 1024
+V2_PATH = Path(__file__).resolve().parent / "imdb_v2.py"
 
 
 def load_v2():
-    """Load the standalone imdb-v2 scraper (hyphenated filename => importlib)."""
+    """Load the standalone imdb_v2 scraper module."""
     spec = importlib.util.spec_from_file_location("imdb_v2", V2_PATH)
     mod = importlib.util.module_from_spec(spec)
     sys.modules["imdb_v2"] = mod
@@ -201,6 +198,7 @@ async def save_title(session, data: dict) -> str:
     item.genres = await _tags(session, Genre, data.get("genres") or [])
     item.languages = await _tags(session, Language, data.get("spoken_languages") or [])
     item.countries = await _tags(session, Country, data.get("countries_of_origin") or [])
+    item.categories = await _tags(session, Category, ["Series" if model is Series else "Movies"])
     session.add(item)
     await session.commit()
     return f"saved {kind}: '{title}' ({year}), {len(fields['description'])} chars description"

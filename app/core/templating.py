@@ -4,7 +4,7 @@ from fastapi import Request
 from fastapi.templating import Jinja2Templates
 from markupsafe import escape
 
-from app.core.config import BASE_DIR, get_settings
+from app.core.config import APP_DIR, get_settings
 from app.models.user import ADMIN_ROLES
 
 def _page_context(request: Request) -> dict:
@@ -102,7 +102,7 @@ def _person_links(names: str) -> str:
     return ", ".join(links)
 
 
-templates = Jinja2Templates(directory=BASE_DIR / "templates", context_processors=[_page_context])
+templates = Jinja2Templates(directory=APP_DIR / "templates", context_processors=[_page_context])
 templates.env.globals["site_name"] = get_settings().site_name
 templates.env.globals["current_year"] = lambda: datetime.now().year
 templates.env.globals["meta_description"] = _meta_description
