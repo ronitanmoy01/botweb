@@ -88,6 +88,32 @@ def test_anonymous_cannot_open_users_page(client):
     assert response.status_code == 401
 
 
+def test_users_page_marks_staff_auto_approve_and_offers_toggle_for_members(client):
+    _seed("root@example.com", Role.SUPER_ADMIN)
+    member = _seed("member@example.com", Role.USER)
+    _login(client, "root@example.com")
+
+    html = client.get("/admin-panel/users/").text
+
+    assert "Granted (staff)" in html
+    assert f"/admin-panel/users/{member}/auto-approve/" in html
+
+
+def test_super_admin_can_grant_auto_approve_to_member(client):
+    _seed("root@example.com", Role.SUPER_ADMIN)
+    member = _seed("member@example.com", Role.USER)
+    _login(client, "root@example.com")
+
+    response = client.post(
+        f"/admin-panel/users/{member}/auto-approve/",
+        data={"auto_approve": "true", "csrf_token": _csrf_for(client, "/admin-panel/users/")},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert _user_row(member).can_auto_approve is True
+
+
 def test_admin_can_ban_regular_user_and_it_is_audited(client):
     _seed("boss@example.com", Role.ADMIN)
     victim = _seed("victim@example.com", Role.USER)

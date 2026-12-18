@@ -62,7 +62,10 @@
             {% endif %}
           </td>
           <td class="px-4 py-3">
-            {% if can_manage and not is_self %}
+            {% if u.role in ['super_admin', 'admin', 'editor'] %}
+            {# Staff uploads skip review by role, so the flag is redundant. #}
+            <span class="text-green-400">Granted (staff)</span>
+            {% elif can_manage and not is_self %}
             <form method="post" action="/admin-panel/users/{{ u.id }}/auto-approve/" class="inline">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="hidden" name="auto_approve" value="{{ 'false' if u.can_auto_approve else 'true' }}">
