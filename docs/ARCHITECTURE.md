@@ -249,6 +249,9 @@ Strict-Transport-Security: max-age=31536000; includeSubDomains (production only)
 - **Auto-approve:** Users with `can_auto_approve=True` bypass moderation, links approved + points credited instantly
 - **Points reward:** Configurable per contribution, credited on approval with idempotency key `vaultlink:reward:{id}`
 - **Display:** Links hidden behind click-to-reveal button, "Added by @username" attribution per link
+- **IMDb links:** marked metadata only — filtered out of the displayed links (`kind != 'imdb'`); with no real links the panel shows "No links to show yet" plus a suggest-link form for signed-in users
+- **Gate:** the panel renders when ≥2 links exist, or for any signed-in user (so they can suggest one); otherwise hidden
+- **Admin editing:** movie/series edit forms reconcile links in place via `vault.replace_admin_links()` (blank URL removes, existing rows update, new rows append)
 - **Title creation:** Submission with IMDb URL creates title as `draft` (or `published` if admin/auto-approve)
 
 ## Invite System
@@ -407,7 +410,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
   - Applications: new account approval queue (approve/reject with note)
   - Vault: vault links moderation queue (approve/reject, per-link)
   - Contributions: legacy submission queue (deprecated)
-  - Moderation: reviews, comments (approve/reject)
+  - Moderation: reviews and comments (pending queue, approved list, hide/delete, moderation note)
   - Mail log: email outbox history (sent/failed/pending)
   - Audit: immutable log of all admin actions
   - Analytics: view counts per title, visitor tracking

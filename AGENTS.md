@@ -119,6 +119,24 @@ docs/                     PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
 - 2–10 links per title; the `/contribute/` form rejects fewer.
 - Links are moderated unless the user has `can_auto_approve=True`.
 - An approved link pays points once, keyed `vaultlink:reward:{id}`.
+- **IMDb links are identity metadata, not downloads:** the title page lists
+  only `kind != imdb` links behind click-to-reveal. With no real links it shows
+  "No links to show yet" instead of an empty reveal button, and signed-in
+  users always see the suggestion form (shared component
+  `app/templates/components/vault.html`).
+- **Admin edit pages edit links in place:** the movie/series forms send one
+  label, URL, and hidden id per row plus tick-to-remove ids;
+  `vault.replace_admin_links()` deletes ticked rows, updates the rest, and
+  appends new rows (blank URL = remove that row).
+
+### Titles and images
+
+- Creating or importing a title assigns its default category automatically —
+  `Movies` for a Movie, `Series` for a Series (created on first use) — in the
+  admin forms, IMDb import (`save_title` / `enrich_title`), and `/contribute/`.
+- Blank poster/backdrop URL in an admin edit form **clears the field** (helper
+  text on the form says so); pasting a URL previews the image instantly via
+  inline script in `movie_form.html` / `series_form.html`.
 
 ### Images
 

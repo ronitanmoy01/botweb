@@ -37,6 +37,7 @@ Existing streaming platforms lack:
 - Member submissions go to moderation queue unless auto-approve is granted
 - Points rewarded on approval (configurable per contribution)
 - Link types: IMDb, file, stream
+- IMDb links are metadata only and are not shown in the download list; with no file/stream links the panel shows "No links to show yet" and signed-in users can suggest one
 - Attribution: "Added by @username" per link
 
 ### 3. Registration & Access Control
@@ -56,17 +57,17 @@ Existing streaming platforms lack:
 ### 5. Member Features
 - **Favorites**: save movies/series for quick access
 - **Watchlist**: queue titles to watch later
-- **Reviews**: submit ratings + text (admin moderation)
+- **Ratings**: submit a 10–100 score, auto-approved and editable; comments are submitted for admin moderation
 - **Profile**: display name (editable, costs points when configured), role badge, verification badge, points balance
 - **Contributions**: submit vault links for any title
 
 ### 6. Admin Panel
-- **Dashboard**: stats (movies, series, users, pending reviews, contributions, vault links)
+- **Dashboard**: stats (movies, series, users, pending reviews/comments, contributions, vault links)
 - **System settings**: one page for site name, base URL, registration mode, email verification, password length, points values, SMTP config, test-email action
 - **Movies/Series**: CRUD, bulk actions, IMDb import
 - **Taxonomies**: genres, categories, languages, countries
 - **Users**: role changes, activation, auto-approve toggle
-- **Moderation**: vault links queue (approve/reject), contributions queue, reviews queue
+- **Moderation**: vault links queue (approve/reject), contributions queue, reviews and comments (pending queue, approved list, hide/delete with note)
 - **Applications**: new account requests (approve/reject with note)
 - **Mail log**: email outbox history (sent/failed/pending)
 - **Audit log**: every admin action with actor, target, detail

@@ -97,17 +97,20 @@ botweb/
 - **Taxonomies:** Genres, categories, languages, countries (many-to-many)
 - **Status workflow:** Draft → Published → Archived, with featured/exclusive flags
 - **IMDb import:** Fetches metadata with the bundled `app/scripts/imdb_v2.py` scraper (curl-cffi, run via `asyncio.to_thread`), falls back to manual entry
-- **Images:** Poster/backdrop are external HTTPS URLs validated server-side (`avatar_service.validate_avatar_url`); no file uploads, no Pillow
+- **Images:** Poster/backdrop are external HTTPS URLs validated server-side (`avatar_service.validate_avatar_url`); no file uploads, no Pillow. Admin edit forms preview a pasted URL instantly, and a blank field removes the image
 - **Search & filters:** By title, genre, category, language, country
 - **Slug redirects:** Old slugs redirect to new slugs when titles are renamed
 
 ### 2. Secure Vault
 - **2–10 watch links per title** (label + URL), minimum enforced at submission
 - **Click-to-reveal UI:** Links hidden behind a button, one row per link with "Added by @username"
+- **IMDb links are metadata, not downloads:** title pages list only non-IMDb links; with none, they show "No links to show yet" instead of an empty reveal button, and signed-in users always get the suggestion form (`app/templates/components/vault.html`)
 - **Moderation queue:** Admin panel at `/admin-panel/vault/` (approve/reject with note)
+- **Admin editing:** Movie/series edit forms edit links in place (label + URL per row, tick to remove, add more); `vault.replace_admin_links()` deletes ticked rows, updates the rest, appends new ones
 - **Auto-approve flag:** Per-user setting bypasses moderation (trusted contributors)
 - **Points reward:** Credited once per approved link with idempotency key `vaultlink:reward:{id}`
 - **Title creation:** Submissions create the title as draft, publish on approval (or instant if admin/auto-approve)
+- **Default category:** Creating, importing, or contributing a title auto-assigns the `Movies` or `Series` category (created on first use)
 
 ### 3. Registration & Access Control
 - **Registration modes:** Invite-only (default) or public registration, switchable in admin panel
@@ -241,9 +244,11 @@ Registration mode and the verification requirement are stored in the table and r
 
 ### Vault System Rules
 - **Minimum 2 links:** Submissions with 0 or 1 link rejected in `/contribute/` form validation
+- **IMDb links are not download links:** filtered out of the click-to-reveal list (`kind != 'imdb'`); no real links → "No links to show yet" + suggestion form for signed-in users
 - **Auto-approve bypass:** Users with `can_auto_approve=True` → instant publish + approved links + points credited immediately
 - **Points reward:** Credited on approval with idempotency key `vaultlink:reward:{id}`, configurable amount in settings
-- **Title creation:** Submission with IMDb URL creates Movie/Series as draft (or published if admin/auto-approve), scrapes metadata via `enrich_title()`
+- **Title creation:** Submission with IMDb URL creates Movie/Series as draft (or published if admin/auto-approve), scrapes metadata via `enrich_title()`; defaults to the `Movies`/`Series` category
+- **Admin edits:** `vault.replace_admin_links()` reconciles form rows by hidden id — blank URL removes the link, rows with blank ids are appended as new links
 
 ### Admin Settings Rules
 - **One place for everything:** `/admin-panel/settings/` holds site name, base URL, registration mode, verification, password length, all points values, all SMTP config

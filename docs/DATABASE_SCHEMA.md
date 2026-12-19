@@ -454,7 +454,7 @@ Schema identical to `favorites`.
 ---
 
 ### reviews
-Member reviews (rating + text), admin-moderated.
+One row per user per title. A rating submission writes `rating` with `title=""`/`content=""` and `is_approved=True`, so ratings are visible immediately and editable; admins can still hide or delete an approved row.
 
 | Column | Type | Constraints | Notes |
 |--------|------|-------------|-------|
@@ -463,9 +463,9 @@ Member reviews (rating + text), admin-moderated.
 | movie_id | CHAR(32) | FK(movies), NULL | CASCADE on delete (exactly one of movie/series set) |
 | series_id | CHAR(32) | FK(series), NULL | CASCADE on delete |
 | rating | FLOAT | NN | 10–100 (community rating scale) |
-| title | VARCHAR(200) | NN | Review headline |
-| content | TEXT | NN | Full review text |
-| is_approved | BOOLEAN | NN, default False | Admin moderation |
+| title | VARCHAR(200) | NN | Review headline; empty for a bare rating |
+| content | TEXT | NN | Full review text; empty for a bare rating |
+| is_approved | BOOLEAN | NN, default False | Ratings insert `True`; admin moderation can hide/delete |
 | created_at | DATETIME | NN | |
 | updated_at | DATETIME | NN | |
 

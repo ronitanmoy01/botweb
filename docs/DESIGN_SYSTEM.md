@@ -424,7 +424,7 @@ Simple, one-line message. No illustrations.
 
 ## CSS Architecture
 
-**`app/static/css/app.css` (8 lines):**
+**`app/static/css/app.css` (9 lines):**
 - Smooth scrolling on `html`
 - Hides the native `<details>` disclosure marker on the mobile menu
 - No component classes; everything else is Tailwind utilities
@@ -463,7 +463,7 @@ Spacing, radius, and shadows use Tailwind's defaults; there is no separate token
 
 **Do:**
 - Use Tailwind utilities for everything
-- Keep cards `bg-surface` on `bg-bg` background
+- Keep cards `bg-surface` on `bg-ink` background
 - Use `text-accent` for links and CTAs
 - Add `focus:ring-2 focus:ring-accent` to interactive elements
 - Use `space-y-*` for vertical rhythm

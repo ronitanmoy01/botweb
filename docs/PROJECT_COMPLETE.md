@@ -18,9 +18,13 @@ A movie and TV series discovery platform with community contributions, a moderat
 - Search and taxonomy filtering
 - Slug redirects when a title is renamed
 - IMDb metadata import
+- Creating, importing, or contributing a title auto-assigns the `Movies` or `Series` category (created on first use)
 
 ### Secure Vault
 - 2–10 watch links per title, label + URL
+- IMDb links are metadata, not downloads: filtered out of the click-to-reveal list; with no real links the panel says "No links to show yet" and signed-in users get a suggest-link form
+- Panel shows when there are ≥2 links or to any signed-in user (suggestion form), otherwise hidden
+- Admin edits links in place from the movie/series edit form (tick to remove, edit, append more)
 - Click-to-reveal UI, one row per link with "Added by @username"
 - Moderation queue at `/admin-panel/vault/` (approve/reject with a note)
 - Per-user auto-approve flag for trusted contributors
@@ -58,7 +62,7 @@ A movie and TV series discovery platform with community contributions, a moderat
 
 ### Members
 - Favorites and watchlist for movies and series
-- Reviews and comments with admin moderation
+- Ratings (10–100, auto-approved and editable) and comments with admin moderation
 - Public member profiles and contribution attribution
 - Profile page with role badge, email-verification badge, resend-verification action, points balance
 - Editable avatar URL (external images, validated on save)
@@ -69,7 +73,7 @@ A movie and TV series discovery platform with community contributions, a moderat
 - Movies and series CRUD with IMDb import
 - Taxonomy management with ordering and activation
 - User management: roles, activation, auto-approve toggle
-- Applications, vault links, contributions, reviews, and comments moderation queues
+- Applications, vault links, contributions, and reviews/comments moderation queues (pending queue, approved list, hide/delete with note)
 - Mail log (sent / failed / pending, with last error)
 - Audit log of every admin action
 - View analytics per title

@@ -8,9 +8,9 @@ FastAPI · SQLAlchemy 2 (async) · Jinja2 · HTMX · Tailwind · PostgreSQL | **
 
 ## What it does
 
-**Catalog** — Movies and series with IMDb metadata import, seasons/episodes, taxonomies (genres, categories, languages, countries), external poster/backdrop image URLs, draft → published → archived workflow, and slug redirects when titles are renamed.
+**Catalog** — Movies and series with IMDb metadata import, seasons/episodes, taxonomies (genres, categories, languages, countries), external poster/backdrop image URLs, draft → published → archived workflow, and slug redirects when titles are renamed. Creating, importing, or contributing a title auto-assigns the default `Movies` or `Series` category (created on first use).
 
-**Secure vault** — Each title carries 2–10 watch links behind a click-to-reveal panel, attributed to the member who added them. Submissions run through a moderation queue; trusted members can be granted auto-approve. Approved links pay out points.
+**Secure vault** — Each title carries 2–10 watch links behind a click-to-reveal panel, attributed to the member who added them. IMDb links are metadata, not downloads: they are filtered out of the list, and with no real links the panel shows "No links to show yet" plus a suggest-link form for signed-in users (anonymous visitors see the panel only once there are ≥2 links). Submissions run through a moderation queue; trusted members can be granted auto-approve. Approved links pay out points, and admins can edit links in place from the movie/series edit form (blank URL removes).
 
 **Community & Social** — Invite-based or public registration with an admin approval queue, optional email verification, favorites, watchlist, reviews, comments, public profiles, leaderboard, friends system (send/accept/reject requests, block/unblock), real-time one-to-one messaging (SSE + HTTP REST, typing indicators and read receipts), member directory with online status, and notifications (friend requests, messages).
 

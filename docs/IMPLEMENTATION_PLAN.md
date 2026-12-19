@@ -83,13 +83,14 @@ MovieHub was built incrementally in 12 phases, from empty repo to deployable pla
 **Status:** ✓ Complete
 
 - `app/models/catalog.py`: Review, Comment models
-- `app/routers/admin/moderation.py`: Approve/reject reviews, comments
-- `app/routers/member/social.py`: Submit review, comment
-- `app/routers/public/catalog.py`: Display approved reviews/comments on detail pages
+- `app/routers/admin/moderation.py`: Moderate reviews and comments (pending queue, approved list, hide/delete, admin note)
+- `app/routers/member/social.py`: Submit/update ratings (10–100, auto-approved, editable) and submit comments (pending moderation)
+- `app/routers/public/catalog.py`: Display approved ratings/comments on detail pages, filtered by `is_hidden`
 - Status workflow: Draft → Published → Archived (admin-controlled)
-- Review approval queue with admin note
+- Rating is an auto-approved `Review` row (`title=""`, `content=""`); comments start `is_approved=False` and wait for moderation
+- Admin can hide or delete already-approved reviews/comments
 
-**Tests:** submit review → pending, admin approve → visible, reject → hidden
+**Tests:** submit/update rating → visible immediately, submit comment → pending moderation, admin approve → visible, admin hide/delete → hidden from detail pages
 
 **Note:** Posts feature (blog) was removed in migration `5b2d30877920` — not needed for streaming platform
 
@@ -136,12 +137,12 @@ MovieHub was built incrementally in 12 phases, from empty repo to deployable pla
 - `app/models/vault.py`: VaultLink model (movie_id/series_id, label, url, kind, status)
 - `app/routers/admin/vault.py`: Moderation queue (approve/reject with note), direct link management
 - `app/routers/member/community.py`: Unified `/contribute/` form (IMDb URL + 2–10 links)
-- `templates/components/vault.html`: Click-to-reveal link list with attribution
+- `templates/components/vault.html`: Click-to-reveal link list with attribution; IMDb links filtered out as metadata; visible when ≥2 links exist or to any signed-in user (suggestion form), otherwise hidden with "No links to show yet"
 - `templates/admin/vault.html`: Moderation queue table
-- `templates/public/movie_detail.html` / `series_detail.html`: Vault section (approved links only, shows when ≥2)
+- `templates/public/movie_detail.html` / `series_detail.html`: Vault section (approved non-IMDb links only; gate lives in the vault component)
 - Auto-approve flag: Users with `can_auto_approve=True` bypass moderation, instant publish + points
 
-**Tests:** member upload → draft title + pending links, admin approve → published + points, min-2 rule rejects 0/1 links, auto-approve instant publish, suggest-link → pending, vault hidden with <2 approved links
+**Tests:** member upload → draft title + pending links, admin approve → published + points, min-2 rule rejects 0/1 links, auto-approve instant publish, suggest-link → pending, vault shows "No links to show yet" + suggest form for signed-in users with <2 links or only IMDb links
 
 **Points reward:** `vaultlink:reward:{id}` idempotency key, credited on approval with configured amount
 

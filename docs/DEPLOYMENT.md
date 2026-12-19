@@ -56,6 +56,11 @@ MOVIEHUB_EMAIL_VERIFICATION_TOKEN_EXPIRE_HOURS=24
 # Email delivery (script-time only)
 MOVIEHUB_EMAIL_MAX_RETRIES=3
 MOVIEHUB_EMAIL_WORKER_INTERVAL_SECONDS=10
+MOVIEHUB_RESEND_VERIFICATION_COOLDOWN_SECONDS=60
+
+# Password policy (min is also editable in the admin panel; max is env-only)
+MOVIEHUB_PASSWORD_MIN_LENGTH=12
+MOVIEHUB_PASSWORD_MAX_LENGTH=128
 
 # Cloudflare Turnstile bot protection (login/register/reset/resend forms)
 MOVIEHUB_TURNSTILE_SITE_KEY=0x4AAAAAAGg-H2h7Q3hX-jNb   # public, safe to commit

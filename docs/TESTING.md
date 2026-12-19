@@ -118,7 +118,8 @@ def _seed_user(email: str, role: Role) -> User:
 - Admin approve → published + points credited once
 - Auto-approve user → instant publish + approved links
 - Suggest-link → pending
-- Vault hidden with <2 approved links, shown with 2
+- Vault hidden with <2 approved links for anonymous users; signed-in users always see the suggestion form, even with 0 or 1 links
+- IMDb-only titles show "No links to show yet" instead of an empty reveal button
 - CSRF required on all POSTs
 
 ### Points (test_points.py)
@@ -203,8 +204,9 @@ uv run pytest tests/test_vault.py::test_contribute_requires_two_links -q
 uv run pytest -v
 ```
 
-**With coverage:**
+**With coverage (requires adding pytest-cov first — it is not a project dependency):**
 ```bash
+uv add --dev pytest-cov
 uv run pytest --cov=app --cov-report=html
 ```
 

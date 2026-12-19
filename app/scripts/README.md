@@ -2,6 +2,16 @@
 
 Run from the repository root with `uv run python -m app.scripts.<name>`.
 
+## Create Admin
+
+Create the first super admin account:
+
+```bash
+uv run python -m app.scripts.create_admin
+```
+
+Interactive: prompts for email and password twice, validates the email and enforces the password policy, and refuses to touch an email that already exists. Run it once after migrations on a fresh database.
+
 ## Add Points
 
 Credit points to a user by email:
