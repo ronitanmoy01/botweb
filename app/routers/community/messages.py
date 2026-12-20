@@ -14,6 +14,7 @@ from app.core.templating import templates
 from app.dependencies.auth import check_csrf, get_current_user
 from app.models.messaging import Conversation, ConversationMember, Message, MessageDeletion
 from app.models.user import User
+from app.routers.community.api_messages import _send_rate_limit
 from app.services import friends, messaging, reports, social_permissions
 
 router = APIRouter(include_in_schema=False)
@@ -39,6 +40,25 @@ async def inbox(
     conversations = await messaging.inbox(session, user.id, q)
     return templates.TemplateResponse(
         request, "messaging/inbox.html", {"page_title": "Messages", "conversations": conversations, "query": q}
+    )
+
+
+# Static path must be declared before /messages/{recipient_id}/ or it never matches.
+@router.get("/messages/search/", response_class=HTMLResponse)
+async def message_search(
+    request: Request,
+    q: str = Query(""),
+    page: int = Query(1, ge=1),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> HTMLResponse:
+    if user is None:
+        return RedirectResponse("/login/", status_code=303)
+    results, total = await messaging.search_messages(session, user.id, q, page=page)
+    return templates.TemplateResponse(
+        request,
+        "messaging/search.html",
+        {"page_title": "Search Messages", "results": results, "total": total, "query": q, "page": page},
     )
 
 
@@ -143,6 +163,8 @@ async def send_message_action(
         other_id = uuid.UUID(recipient_id)
     except (ValueError, TypeError):
         return RedirectResponse("/messages/", status_code=303)
+    if not _send_rate_limit(user.id):
+        return RedirectResponse(f"/messages/{recipient_id}/", status_code=303)
     conversation, _created = await messaging.get_or_create_conversation(session, user.id, other_id)
     if conversation is not None:
         await messaging.send_message(session, user, conversation.id, content)
@@ -217,24 +239,6 @@ async def delete_message_action(
     if conversation is not None:
         await messaging.delete_for_me(session, user.id, uuid.UUID(message_id))
     return RedirectResponse(f"/messages/{recipient_id}/", status_code=303)
-
-
-@router.get("/messages/search/", response_class=HTMLResponse)
-async def message_search(
-    request: Request,
-    q: str = Query(""),
-    page: int = Query(1, ge=1),
-    user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-) -> HTMLResponse:
-    if user is None:
-        return RedirectResponse("/login/", status_code=303)
-    results, total = await messaging.search_messages(session, user.id, q, page=page)
-    return templates.TemplateResponse(
-        request,
-        "messaging/search.html",
-        {"page_title": "Search Messages", "results": results, "total": total, "query": q, "page": page},
-    )
 
 
 @router.post("/report/user/", response_model=None)

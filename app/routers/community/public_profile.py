@@ -16,7 +16,7 @@ from app.dependencies.auth import get_current_user
 from app.models.community import Contribution, ContributionStatus
 from app.models.user import User
 from app.services import friends, reputation
-from app.services.social_permissions import can_message
+from app.services.social_permissions import can_message, can_view_member
 
 router = APIRouter(include_in_schema=False)
 
@@ -30,6 +30,10 @@ async def member_profile(
 ) -> HTMLResponse:
     user = await session.scalar(select(User).where(User.display_name == username))
     if user is None or not user.is_active:
+        raise HTTPException(status_code=404, detail="Member not found.")
+    # A block hides the profile: blocked members are not discoverable, matching
+    # the member directory (`members.py`).
+    if current_user is not None and not await can_view_member(session, current_user, user):
         raise HTTPException(status_code=404, detail="Member not found.")
 
     # Rank matches the leaderboard: only active members count, so a banned

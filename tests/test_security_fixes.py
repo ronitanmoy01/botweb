@@ -7,20 +7,22 @@ BOTWEB-003: Open redirect via Referer header
 
 import asyncio
 import re
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import SessionLocal
 from app.core.security import hash_password
 from app.main import app
+from app.models.community import Invitation
 from app.models.friends import UserBlock
 from app.models.messaging import Conversation, Message
 from app.models.user import Role, User
 from app.routers.member.features import _safe_next
-from app.services import invitations, messaging, vault
+from app.services import invitations, messaging, site_settings, vault
 from app.services.validation import safe_url
 
 _HOST = "example" + ".com"
@@ -145,6 +147,51 @@ def test_botweb_001_blocked_user_cannot_fetch_history(client):
     # Must return 403, not 200 with messages
     assert page.status_code == 403, "Blocked user must not access message history"
     assert "Secret message" not in page.text
+
+
+def test_blocked_pair_json_sync_returns_no_history(client):
+    """The JSON sync endpoint must not hand a blocked pair the thread either."""
+    sender = _seed_user(_addr("syncsender"))
+    recipient = _seed_user(_addr("syncrecipient"))
+
+    async def seed(session):
+        u = await session.get(User, sender.id)
+        r = await session.get(User, recipient.id)
+        conversation, _ = await messaging.get_or_create_conversation(session, u.id, r.id)
+        await messaging.send_message(session, u, conversation.id, "Sync secret")
+        session.add(UserBlock(blocker_id=r.id, blocked_id=u.id))
+        await session.commit()
+        return conversation.id
+
+    conversation_id = _run(seed)
+    _login(client, sender.email)
+    response = client.post(
+        "/api/messages/sync",
+        json={"conversation_id": str(conversation_id), "csrf_token": _csrf_token(client)},
+    )
+    assert response.status_code == 200
+    assert response.json()["messages"] == [], "a blocked pair must not receive history over JSON"
+
+
+def test_blocked_pair_search_excludes_thread(client):
+    """Search must not surface messages from a blocked conversation."""
+    alice = _seed_user(_addr("searchalice"))
+    bob = _seed_user(_addr("searchbob"))
+
+    async def seed(session):
+        a = await session.get(User, alice.id)
+        b = await session.get(User, bob.id)
+        conversation, _ = await messaging.get_or_create_conversation(session, a.id, b.id)
+        await messaging.send_message(session, a, conversation.id, "zebracryptic token")
+        session.add(UserBlock(blocker_id=a.id, blocked_id=b.id))
+        await session.commit()
+
+    _run(seed)
+    _login(client, alice.email)
+    page = client.get("/messages/search/?q=zebracryptic")
+    assert page.status_code == 200
+    # The query itself is echoed in the form, so assert on the result state.
+    assert "No messages found" in page.text, "search must not leak a blocked thread"
 
 
 # --- BOTWEB-002: vault link javascript: XSS ----------------------------------
@@ -305,3 +352,134 @@ def test_security_headers_are_set(client):
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert "camera=()" in response.headers["Permissions-Policy"]
+
+
+def test_name_change_replay_is_not_recharged(client):
+    """Replaying A->B->A->B must not apply the third change without a debit."""
+    user = _seed_user(_addr("renamer"))
+
+    async def setup(session):
+        u = await session.get(User, user.id)
+        u.points_balance = 100
+        await site_settings.set_value(session, site_settings.POINTS_PER_NAME_CHANGE, "30")
+        await session.commit()
+
+    _run(setup)
+    _login(client, user.email)
+
+    def rename(name: str):
+        page = client.get("/profile/edit/")
+        return client.post(
+            "/profile/name/",
+            data={"display_name": name, "csrf_token": _csrf(page.text)},
+            follow_redirects=False,
+        )
+
+    rename("Alpha")
+    rename("Beta")
+    rename("Alpha")  # same name+key as the first change: charge() dedupes
+    rename("Beta")   # same key as the second: must not re-apply for free
+
+    async def read(session):
+        return await session.get(User, user.id)
+
+    final = _run(read)
+    assert final.display_name == "Beta"
+    assert final.points_balance == 40, "only the two distinct changes were charged"
+
+
+def test_expired_invitation_refunds_the_inviter(client):
+    """Expiry must release the reserved points, exactly once."""
+    inviter = _seed_user(_addr("inviteowner"))
+
+    async def setup(session):
+        owner = await session.get(User, inviter.id)
+        owner.points_balance = 500
+        await session.commit()
+        invite, code = await invitations.create_invitation(session, owner, _addr("late"), cost=100)
+        await session.commit()
+        return invite.id, code
+
+    invite_id, code = _run(setup)
+
+    async def expire(session):
+        invite = await session.get(Invitation, invite_id)
+        invite.expires_at = invite.expires_at - timedelta(days=30)
+        await session.commit()
+        assert await invitations.find_pending_invitation(session, code) is None
+        await session.commit()
+        owner = await session.get(User, inviter.id)
+        return owner.points_balance, owner.points_reserved
+
+    balance, reserved = _run(expire)
+    assert reserved == 0, "expiry must consume the reserve"
+    assert balance == 500, "the reserved points must come back to the inviter"
+
+
+def test_blocked_member_profile_is_hidden(client):
+    """A block hides the public profile, matching the member directory."""
+    viewer = _seed_user(_addr("hider"))
+    target = _seed_user(_addr("hidden"))
+    unique_name = "HiddenProfileTarget"
+
+    async def set_name_and_block(session):
+        t = await session.get(User, target.id)
+        t.display_name = unique_name
+        await session.commit()
+
+    _run(set_name_and_block)
+    _login(client, viewer.email)
+    # Positive control: the route resolves by display name, so an unblocked
+    # viewer must reach it. Without this the 404 below proves nothing.
+    assert client.get(f"/member/{unique_name}/").status_code == 200
+
+    async def block(session):
+        session.add(UserBlock(blocker_id=viewer.id, blocked_id=target.id))
+        await session.commit()
+
+    _run(block)
+    assert client.get(f"/member/{unique_name}/").status_code == 404
+
+
+def test_ssr_send_is_rate_limited(client):
+    """The form POST must share the JSON endpoint's send quota."""
+    from app.routers.community import api_messages
+
+    sender = _seed_user(_addr("floodsender"))
+    recipient = _seed_user(_addr("floodrecipient"))
+    api_messages._send_bucket.clear()
+    _login(client, sender.email)
+    token = _csrf_token(client)
+    for i in range(api_messages._SEND_MAX_PER_WINDOW):
+        client.post(f"/messages/{recipient.id}/send/", data={"content": f"m{i}", "csrf_token": token})
+    client.post(f"/messages/{recipient.id}/send/", data={"content": "over quota", "csrf_token": token})
+
+    async def count(session):
+        return await session.scalar(select(func.count()).select_from(Message))
+
+    assert _run(count) == api_messages._SEND_MAX_PER_WINDOW
+    api_messages._send_bucket.clear()
+
+
+def test_blocked_pair_cannot_react(client):
+    """A block stops reactions on the thread, like sending."""
+    sender = _seed_user(_addr("reactsender"))
+    recipient = _seed_user(_addr("reactrecipient"))
+
+    async def seed(session):
+        u = await session.get(User, sender.id)
+        r = await session.get(User, recipient.id)
+        conversation, _ = await messaging.get_or_create_conversation(session, u.id, r.id)
+        message, _ = await messaging.send_message(session, u, conversation.id, "React to me")
+        session.add(UserBlock(blocker_id=r.id, blocked_id=u.id))
+        await session.commit()
+        return message.id
+
+    message_id = _run(seed)
+    _login(client, sender.email)
+    response = client.post(
+        "/api/messages/reactions",
+        json={"message_id": str(message_id), "emoji": "\u2764\ufe0f", "action": "add",
+              "csrf_token": _csrf_token(client)},
+    )
+    assert response.json()["ok"] is False

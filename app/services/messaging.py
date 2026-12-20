@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.events import dispatcher, publish_event
-from app.models.friends import pair_key
+from app.models.friends import UserBlock, pair_key
 from app.models.messages import MessageReaction
 from app.models.messaging import Conversation, ConversationMember, Message, MessageDeletion, Notification, NotificationType
 from app.models.user import User
@@ -68,6 +68,18 @@ async def conversation_for_user(session: AsyncSession, conversation_id: uuid.UUI
     if member is None:
         return None
     return await session.scalar(select(Conversation).where(Conversation.id == conversation_id))
+
+
+async def _blocked_counterparty(session: AsyncSession, conversation_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    """True when the caller and the other participant have a block between them.
+
+    `load_history` only receives the conversation id, so the pair is resolved here.
+    """
+    conversation = await session.get(Conversation, conversation_id)
+    if conversation is None:
+        return True
+    other_id = conversation.user_b_id if conversation.user_a_id == user_id else conversation.user_a_id
+    return await social_permissions.is_blocked(session, user_id, other_id)
 
 
 async def other_participant(session: AsyncSession, conversation: Conversation, user_id: uuid.UUID) -> User | None:
@@ -195,6 +207,10 @@ async def load_history(
     member = await member_of(session, conversation_id, user_id)
     if member is None:
         return []
+    # A block outranks membership: the blocked party must not read the thread,
+    # even though the membership row survives the block. Fail closed (empty page).
+    if await _blocked_counterparty(session, conversation_id, user_id):
+        return []
     deleted = (
         select(MessageDeletion.message_id).where(MessageDeletion.user_id == user_id).scalar_subquery()
     )
@@ -318,12 +334,30 @@ async def delete_for_me(session: AsyncSession, user_id: uuid.UUID, message_id: u
 
 
 async def search_messages(session: AsyncSession, user_id: uuid.UUID, query: str, page: int = 1, per_page: int = 20) -> tuple[list[Message], int]:
-    """Search the user's own conversations. Returns (messages, total)."""
+    """Search the user's own conversations. Returns (messages, total).
+
+    Conversations with a blocked counterparty are excluded: a block outranks
+    membership, so blocked threads must not surface in search or its totals.
+    """
     query = query.strip()
     if not query:
         return [], 0
+    # A block outranks membership, in either direction.
+    blocked_ids = select(UserBlock.blocked_id).where(UserBlock.blocker_id == user_id).scalar_subquery()
+    blocker_ids = select(UserBlock.blocker_id).where(UserBlock.blocked_id == user_id).scalar_subquery()
+    blocked_conversations = select(Conversation.id).where(
+        or_(
+            Conversation.user_a_id.in_(blocked_ids),
+            Conversation.user_b_id.in_(blocked_ids),
+            Conversation.user_a_id.in_(blocker_ids),
+            Conversation.user_b_id.in_(blocker_ids),
+        )
+    )
     member_conv_ids = (
-        select(ConversationMember.conversation_id).where(ConversationMember.user_id == user_id).scalar_subquery()
+        select(ConversationMember.conversation_id)
+        .where(ConversationMember.user_id == user_id)
+        .where(~ConversationMember.conversation_id.in_(blocked_conversations))
+        .scalar_subquery()
     )
     deleted = (
         select(MessageDeletion.message_id)
@@ -491,6 +525,12 @@ async def toggle_reaction(
         return False, "Message not found."
     if await member_of(session, message.conversation_id, user.id) is None:
         return False, "You are not a participant in this conversation."
+    # Block outranks membership, mirroring send_message: a blocked counterparty
+    # must not let the caller add or remove reactions on the thread.
+    conversation = await session.get(Conversation, message.conversation_id)
+    other = await other_participant(session, conversation, user.id) if conversation else None
+    if other is not None and await social_permissions.is_blocked(session, user.id, other.id):
+        return False, "You are not a participant in this conversation."
     if message.deleted_for_all_at is not None:
         return False, "That message was deleted."
 
@@ -510,8 +550,6 @@ async def toggle_reaction(
         await session.delete(existing)
     await session.commit()
 
-    conversation = await session.get(Conversation, message.conversation_id)
-    other = await other_participant(session, conversation, user.id) if conversation else None
     if other is not None:
         await publish_event(
             session,

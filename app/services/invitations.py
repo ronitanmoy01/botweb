@@ -70,7 +70,9 @@ async def find_pending_invitation(session: AsyncSession, code: str, email: str =
     if invite is None or invite.status != InvitationStatus.PENDING:
         return None
     if invite.expires_at < _utcnow():
-        invite.status = InvitationStatus.EXPIRED
+        # Expiry refunds the inviter exactly once, keyed to the invitation —
+        # the same release path as revocation, just flagged as expired.
+        await release_invitation(session, invite, revoked=False)
         return None
     if email and invite.invitee_email and invite.invitee_email != email.strip().lower():
         return None

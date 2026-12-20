@@ -70,11 +70,15 @@ async def change_name(
         if not points.can_invite(user, cost):  # spendable balance: balance - reserved
             request.session["flash_message"] = f"You need {cost:,} points to change your display name."
             return RedirectResponse(_EDIT_URL, status_code=303)
-        await points.charge(
+        # Idempotency: a retried request with the same key must not be re-charged
+        # nor re-committed. charge() returns False when the key was already used.
+        if not await points.charge(
             session, user, cost, PointsReason.NAME_CHANGE,
             f"name_change:{user.id}:{name.lower()}",
             reference_type="user", reference_id=user.id,
-        )
+        ):
+            request.session["flash_message"] = "That change was already applied."
+            return RedirectResponse(_EDIT_URL, status_code=303)
 
     log_action(session, user, "user.display_name_changed", target=user.email, detail=f"{user.display_name} -> {name}")
     user.display_name = name
