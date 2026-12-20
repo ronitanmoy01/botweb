@@ -2,7 +2,7 @@
 
 A community-driven movie and TV series discovery platform with content moderation, secure vault links, and a points-based reputation system. Built with FastAPI, Jinja2 SSR, and SQLAlchemy async.
 
-**Status:** Production-ready | **Version:** 0.0.1 | **Tests:** 264 passing (24 files) | **Migration head:** `e2d4c8f7a1b3e5d9` (21 revisions)
+**Status:** Production-ready | **Version:** 0.0.1 | **Tests:** 295 passing (25 files) | **Migration head:** `e2d4c8f7a1b3e5d9` (21 revisions)
 
 This file mirrors `AGENTS.md` for Claude-based tooling. Keep both in sync.
 
@@ -41,8 +41,9 @@ Visit `http://localhost:8000` and log in with your super admin credentials.
 | **Database** | PostgreSQL (prod), SQLite (dev/test) | SQLAlchemy 2.x with async sessions |
 | **Frontend** | Jinja2 SSR, HTMX, Tailwind CSS CDN | No build step, no Node |
 | **Auth** | Argon2id, session-based | 14-day expiry, CSRF on every POST, login lockout after 5 failures |
+| **Rate limiting** | slowapi (+ `limits`) | One central `Limiter` in `app/core/ratelimit.py`; per-route policies on decorators, default `120/min` |
 | **Email** | aiosmtplib + background worker | Retry with backoff, DB-backed outbox |
-| **Testing** | pytest, integration-first | 264 tests (~99s), temp SQLite per test |
+| **Testing** | pytest, integration-first | 295 tests (~95s), temp SQLite per test |
 
 **Key architectural choices:**
 - **Async everywhere:** No sync DB calls, no thread pools
@@ -64,7 +65,7 @@ botweb/
 │   ├── cli.py             `moviehub` console entry (serve, --migrate)
 │   ├── version.py         __version__ = "0.0.1"
 │   ├── alembic.ini        Alembic config (script_location = %(here)s/migrations)
-│   ├── core/              Config (Settings), database (async engine), templating, security, events, turnstile
+│   ├── core/              Config (Settings), database (async engine), templating, security, events, turnstile, ratelimit (slowapi)
 │   ├── models/            SQLAlchemy models (users, catalog, community, vault, email, tokens, analytics, audit, settings, friends, messaging, messages)
 │   ├── services/          Business logic (points ledger, invitations, vault, email worker, site_settings, media, social, presence, reports)
 │   ├── routers/           HTTP routes grouped by audience:
@@ -76,9 +77,9 @@ botweb/
 │   ├── dependencies/      FastAPI dependencies (get_current_user, require_roles, CSRF helpers)
 │   ├── scripts/           CLI tools (create_admin, import_imdb + imdb_v2, add_points, seed_taxonomies)
 │   ├── migrations/        Alembic env.py + 21 revisions (head e2d4c8f7a1b3e5d9)
-│   ├── templates/         78 HTML + 6 TXT Jinja2 templates
+│   ├── templates/         79 HTML + 6 TXT Jinja2 templates
 │   └── static/            css/app.css, js/chat.js, images/imdb-link.png
-├── tests/                 pytest (264 tests across 24 files + conftest.py, _probe_social_routes.py)
+├── tests/                 pytest (295 tests across 25 files + conftest.py, _probe_social_routes.py)
 ├── docs/                  PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM, IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ├── .env.example           All MOVIEHUB_* env vars documented
 ├── AGENTS.md              Generic agent guide (mirrors this file)
@@ -219,6 +220,7 @@ Registration mode and the verification requirement are stored in the table and r
 - **Password rules:** Min length configurable (default 12), max 128, enforced by `password_problem()` in `app/core/security.py`
 - **Login lockout:** 5 failures → 15min lockout (tracked in-memory via `login_locked()`, per email)
 - **Bot protection:** Cloudflare Turnstile on login, register, forgot-password, and resend-verification. Verified server-side in `app/core/turnstile.py` against success, action, and hostname. Fails closed. Skipped when `MOVIEHUB_TURNSTILE_SECRET_KEY` is blank.
+- **Rate limiting:** slowapi, one `Limiter` in `app/core/ratelimit.py`. Policies are `@limit(...)` decorators on routes; never build a per-router limiter. Key on the session user id for authenticated actions, client IP for anonymous. `X-Forwarded-For` / `X-Real-IP` are trusted **only** when the socket peer is listed in `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`. 429s render `errors/429.html` for browsers and JSON for `/api/`, with `Retry-After`. `/api/events/stream`, `/healthz`, and static files are exempt. Tests run with the limiter off; `tests/test_rate_limit.py` turns it on and resets storage.
 - **Session security:** HttpOnly, SameSite=Lax, HTTPS-only in production, 14-day max age
 - **Secrets:** Never commit `.env`; use `MOVIEHUB_SECRET_KEY` from env (startup fails outside `test` if unchanged from dev placeholder). The Turnstile secret is server-only and goes in `.env`/deployment secrets, never in source.
 - **User input:** Always escaped in templates (Jinja autoescape on), validated in routes (Pydantic, SQLAlchemy filters)
@@ -229,7 +231,7 @@ Registration mode and the verification requirement are stored in the table and r
 - **Seed helpers:** `_seed_user()`, `_seed_movie()`, etc. in `tests/conftest.py`
 - **No internal mocks:** Only external services (IMDb scraper) are stubbed
 - **Regression tests:** Every bug fix gets a test that would have caught it
-- **Run before commit:** `uv run pytest -q` (264 tests in ~99s)
+- **Run before commit:** `uv run pytest -q` (295 tests in ~95s)
 - **Coverage:** No coverage gate configured; `pytest-cov` is not a project dependency
 
 ### Points System Rules
@@ -329,10 +331,11 @@ All settings use `MOVIEHUB_*` prefix. See `.env.example` for full list with inli
 - `MOVIEHUB_TURNSTILE_SITE_KEY` — public site key (safe to commit); empty disables the widget
 - `MOVIEHUB_TURNSTILE_SECRET_KEY` — server-only secret; empty skips verification
 - `MOVIEHUB_TURNSTILE_HOSTNAME` — exact hostname Cloudflare must report (e.g. `moviehub.of.to`); blank derives from `APP_BASE_URL`
+- `MOVIEHUB_RATE_LIMIT_ENABLED` (true) / `MOVIEHUB_RATE_LIMIT_DEFAULT` (120/minute) / `MOVIEHUB_RATE_LIMIT_STORAGE_URI` (memory://) / `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES` (blank) / `MOVIEHUB_RATE_LIMIT_STRATEGY` (fixed-window)
 
 **Panel-editable subset:** Site name, base URL, registration mode, verification, password length, all points values, SMTP config (except USE_TLS and TIMEOUT)
 
-**Env-only (require restart, not in panel):** `ENVIRONMENT`, `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, password max length, `SMTP_USE_TLS`, `SMTP_TIMEOUT`, token lifetimes, email retry/interval, resend cooldown, all `TURNSTILE_*` values
+**Env-only (require restart, not in panel):** `ENVIRONMENT`, `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, password max length, `SMTP_USE_TLS`, `SMTP_TIMEOUT`, token lifetimes, email retry/interval, resend cooldown, all `TURNSTILE_*` values, all `RATE_LIMIT_*` values
 
 ---
 
@@ -348,6 +351,7 @@ All settings use `MOVIEHUB_*` prefix. See `.env.example` for full list with inli
 | **Tailwind/HTMX from CDN** | Runtime third-party dependency | Compile Tailwind standalone, vendor HTMX with SRI hash for production |
 | **SMTP password plaintext in DB** | Database readers can see it (admin-only table) | Keep password in `.env`, leave panel field blank |
 | **No page cache** | DB-bound latency under load | Add Redis when metrics justify (page load >2s, DB queries slow) |
+| **Rate-limit counters are in-process** | `memory://` resets on restart and each worker keeps its own buckets, so limits multiply with `--workers > 1` | Set `MOVIEHUB_RATE_LIMIT_STORAGE_URI=redis://…` before scaling out; no code change |
 | **Session-based auth only** | No token API for mobile/native clients | Add JWT layer if mobile app is built |
 | **No JSON-LD** | Richer search results not available | Add schema.org Movie/TVSeries markup |
 

@@ -10,7 +10,8 @@
 - pwdlib (Argon2id) and itsdangerous for auth
 - aiosmtplib for async SMTP, background email worker
 - curl-cffi for IMDb scraping (sync, wrapped in `asyncio.to_thread`)
-- pytest with FastAPI `TestClient` (httpx transport), 264 tests (26 SSE + 26 social)
+- slowapi (over `limits`) for per-route rate limiting
+- pytest with FastAPI `TestClient` (httpx transport), 295 tests (26 SSE + 26 social + 24 rate-limit)
 - Dependency management: uv
 
 No Node, React, Django, or separate frontend build.
@@ -28,6 +29,7 @@ app/
     database.py               Async engine, SessionLocal, get_session dependency, Base
     templating.py             Jinja2 instance, filters, globals, meta_description helper
     security.py               Argon2 hasher, password_problem, login lockout, CSRF
+    ratelimit.py              Single slowapi Limiter, key functions, 429 handler, route-aware middleware
     events.py                 EventDispatcher protocol, InMemoryDispatcher, publish_event(), format_sse(), prune_events()
     turnstile.py              Cloudflare Turnstile server-side verification
   models/
@@ -119,6 +121,7 @@ app/
   templates/
     base.html                 Shared layout (head, header, footer, flash messages, CSP meta)
     errors/404.html
+    errors/429.html           Friendly 429 page rendered for browser requests hitting a limit
     public/                   home, movies_list, movie_detail, series_list, series_detail, search, person_detail, help, leaderboard, member_profile, taxonomy_list, exclusive, placeholder, _search_results
     auth/                     login, register, register_closed, application_pending, profile, edit_profile, forgot_password, reset_password, verification_pending, verification_done
     member/                   contribute, contributions, invites, invite_created, favorites, watchlist, points
@@ -133,7 +136,7 @@ app/
     js/chat.js                EventSource + fetch client
     images/imdb-link.png
   migrations/                 Alembic (async env, metadata = Base.metadata), 21 revisions
-tests/                        conftest.py (temp DB, isolation), 24 test_*.py files (264 tests, 26 SSE), _probe_social_routes.py
+tests/                        conftest.py (temp DB, isolation), 25 test_*.py files (295 tests, 26 SSE, 24 rate-limit), _probe_social_routes.py
 docs/                         This file, PRD.md, DATABASE_SCHEMA.md, DESIGN_SYSTEM.md, IMPLEMENTATION_PLAN.md, TESTING.md, DEPLOYMENT.md, PROJECT_COMPLETE.md
 ```
 
@@ -173,6 +176,11 @@ All settings via `MOVIEHUB_*` env vars, loaded by `pydantic-settings`. DB-persis
 | `MOVIEHUB_EMAIL_MAX_RETRIES` | `3` | Max delivery attempts per message |
 | `MOVIEHUB_EMAIL_WORKER_INTERVAL_SECONDS` | `10` | Outbox poll interval |
 | `MOVIEHUB_RESEND_VERIFICATION_COOLDOWN_SECONDS` | `60` | Throttle between verification emails |
+| `MOVIEHUB_RATE_LIMIT_ENABLED` | `True` | Master switch for slowapi; tests set `false` |
+| `MOVIEHUB_RATE_LIMIT_DEFAULT` | `120/minute` | Fallback limit for routes without their own policy; blank disables it |
+| `MOVIEHUB_RATE_LIMIT_STORAGE_URI` | `memory://` | Process-local counter store; use `redis://…` across multiple workers |
+| `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES` | `""` | Comma-separated proxy IPs whose `X-Forwarded-For` / `X-Real-IP` are trusted |
+| `MOVIEHUB_RATE_LIMIT_STRATEGY` | `fixed-window` | `fixed-window` or `moving-window` |
 
 **Admin-editable subset:** Site name, base URL, registration mode, verification requirement, min password length, all points values, all SMTP config — saved in `site_settings` table, applied live via `site_settings.apply_stored()` at startup and `site_settings.apply_live()` on save.
 
@@ -199,6 +207,30 @@ Strict-Transport-Security: max-age=31536000; includeSubDomains (production only)
 ```
 
 **CSP allows `unsafe-inline`** because templates use inline `<script>` and `onclick=` handlers. HTMX and Tailwind are CDN-loaded.
+
+## Rate Limiting
+
+Per-route limits use `slowapi` over the `limits` library. One `Limiter` is constructed at import time in `app/core/ratelimit.py` from the `MOVIEHUB_RATE_LIMIT_*` settings; routers never build their own. Policies sit on the route decorators via `@limit(value, key_func=..., scope=..., error_message=..., exempt_when=...)`, and `@exempt` opts a route out entirely.
+
+**Wiring in `app/main.py`:** `app.state.limiter = limiter`, the `RateLimitExceeded` exception handler is `rate_limit_exceeded`, and `RouteAwareSlowAPIMiddleware` is added before `SessionMiddleware` so the session is loaded when the key function runs. FastAPI 0.162 exposes included routers as lazy `_IncludedRouter` objects without `.endpoint`, which slowapi's stock middleware skips; the subclass resolves real routes through `fastapi.routing.iter_route_contexts()` so the general default limit also covers undecorated routes.
+
+**Key functions** (all synchronous, session-only — no DB hit):
+
+| Function | Key | Used for |
+|---|---|---|
+| `auth_or_ip` | `user:{id}` if signed in, else `ip:{addr}` | Default limit, "general API" routes |
+| `per_ip` | `ip:{addr}` | Anonymous-reachable forms and public GETs |
+| `account` | `account:{email}` from the submitted form | Sign-in, password reset; stacked with `per_ip` |
+| `signed_in` | `user:{id}`, `""` when anonymous | Per-user half of IP + user pairs, with `exempt_when=anonymous` |
+| `auth_only` | `user:{id}`, `"user:anonymous"` | User-only actions (logout, resend verification, display name) |
+
+`client_ip()` returns the socket peer unless it is listed in `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`; only then is the left-most `X-Forwarded-For` entry (or `X-Real-IP`) used. A missing client address yields `"unknown"`. `exempt_when=no_account` / `anonymous` prevents stacked limits from double-counting requests that have no identity to key on.
+
+**429 response:** `rate_limit_exceeded()` renders `errors/429.html` when the client accepts `text/html` on a non-`/api/` path, otherwise `JSONResponse({"error": "<message>"})`. It reuses slowapi's header injection for `X-RateLimit-Limit/Remaining/Reset` and `Retry-After` (delta-seconds). The message is the endpoint's `error_message` or a generic one; no internal detail is exposed.
+
+**Exemptions:** `/api/events/stream` (long-lived SSE stream), `/healthz` (uptime probe), and static files. Tests set `MOVIEHUB_RATE_LIMIT_ENABLED=false`; `tests/test_rate_limit.py` re-enables the limiter and calls `limiter.reset()` per test.
+
+**Default endpoint limits** and the storage/worker caveat are documented in [`DEPLOYMENT.md`](DEPLOYMENT.md#rate-limiting). The full per-route table lives on the decorators.
 
 ## Database
 
@@ -343,7 +375,7 @@ Friends, member discovery, one-to-one private messaging, notifications, presence
 | `POST /api/messages/presence` | — | refresh `last_seen_at` (throttled) |
 | `POST /api/messages/sync` | `conversation_id`, `before?` | JSON history for reconnect catch-up |
 
-Rate limits: typing 1.5s per user; sends capped at 30 per 60s per user. Typing and presence are never written to Postgres (only the presence transition and the throttled `last_seen_at`).
+Rate limits: sends/edits/deletes are capped by slowapi — send `30/min;300/hr` per user (shared scope `message_send` with the HTML send route), edit/delete `20/min`, reactions `60/min`, typing/read/presence/sync `120/min`. The legacy 1.5s per-user typing coalescing in `api_messages.py` still applies. Typing and presence are never written to Postgres (only the presence transition and the throttled `last_seen_at`).
 
 **Presence.** Online iff the user has a live dispatcher connection **or** `last_seen_at` is within `PRESENCE_GRACE_SECONDS = 90` (`presence.is_online_live`). A crashed process therefore cannot leave a user "online" forever — the old `is_online` flag alone did.
 
@@ -363,7 +395,7 @@ Rate limits: typing 1.5s per user; sends capped at 30 per 60s per user. Typing a
 
 - Single-process only: the in-process dispatcher splits live connections across workers; multi-process fan-out needs a Redis Pub/Sub `EventDispatcher` (the interface exists, the implementation does not). The `MessageEvent` log already gives it the cross-process log it would need.
 - No push notifications (browser notifications only fire while a tab is open), no group conversations, no file attachments.
-- No abuse throttling on report creation.
+- Abuse throttling covers reports (`10/hr` per user), friend requests (`20–30/hr`), and messaging (see Rate Limiting); it is process-local until a shared storage backend is configured.
 - Presence and typing state are lost on process restart by design; presence self-heals from the 90s heartbeat grace.
 
 ## Avatar System
@@ -424,7 +456,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 - **DB isolation:** Each test gets a temp SQLite file, schema created via `Base.metadata.create_all()`, cleaned up after
 - **Test client:** FastAPI `TestClient` (httpx transport), `with TestClient(app) as client:`
 - **Factories:** Seed helpers in conftest (`_seed_user()`, `_seed_movie()`, etc.)
-- **Coverage:** 264 tests (26 SSE, 26 social), no coverage gate configured (`pytest-cov` is not a project dependency)
+- **Coverage:** 295 tests (26 SSE, 26 social, 24 rate-limit), no coverage gate configured (`pytest-cov` is not a project dependency)
 - **Test categories:**
   - `test_foundation.py`, `test_foundation_fixes.py`: healthz, homepage, 404, regression fixes
   - `test_auth.py`, `test_password_reset.py`: login, register, logout, CSRF, password reset, email verification, settings save
@@ -442,6 +474,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
   - `test_social_pages.py`: members directory, friends list, inbox, conversation, notifications, social settings
   - `test_social_reports.py`: report message/user, admin moderation, audit
   - `test_sse_events.py`: SSE auth, replay, dedupe, typing/presence, receipts, reactions, edit/delete, CSRF, multi-tab (26)
+  - `test_rate_limit.py`: under/over limit, 429 shape + `Retry-After`, per-IP vs per-user identity, forwarded-header trust, default limit on undecorated routes, disabled limiter, SSE and `/healthz` exemptions (24)
 
 ## Deployment Considerations
 
@@ -451,7 +484,8 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 - **Email worker + SSE dispatcher:** Both run in-process. **Run one app process** for single-server deployments. Email claiming already uses `SELECT … FOR UPDATE SKIP LOCKED` on PostgreSQL, but a multi-worker SSE deploy still needs a Redis Pub/Sub `EventDispatcher` (the seam exists). The reverse proxy must disable buffering for `text/event-stream` (`proxy_buffering off`, `proxy_http_version 1.1`, long `proxy_read_timeout`).
 - **Secret key:** Generate via `python -c "import secrets; print(secrets.token_urlsafe(32))"`, set `MOVIEHUB_SECRET_KEY`
 - **HTTPS:** Reverse proxy (Caddy, Nginx) handles TLS, app sets `https_only=True` in production
-- **Health check:** `/healthz` endpoint for orchestrator liveness probe
+- **Health check:** `/healthz` endpoint for orchestrator liveness probe (exempt from rate limiting)
+- **Rate limiting:** `memory://` counters are per process — set `MOVIEHUB_RATE_LIMIT_STORAGE_URI=redis://…` when running more than one worker, and list the load balancer in `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES` so per-IP limits see real clients
 - **Logs:** Uvicorn writes to stdout, structured JSON recommended (gunicorn + uvicorn workers in prod)
 
 ## Decisions & Deviations
@@ -460,7 +494,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 - **CDN for Tailwind/HTMX:** Development convenience; production should inline or vendor them with SRI hashes
 - **Sync IMDb scraper:** curl-cffi is sync-only, wrapped in `asyncio.to_thread()` to avoid blocking
 - **SSE + HTTP REST for real-time:** Native `EventSource` over one stream per session; no WebSocket runtime, no Ably, no Socket.IO. Reconnect uses `Last-Event-ID` replay from the `MessageEvent` outbox.
-- **No Redis:** Caching deferred until traffic justifies it; in-memory login lockout is ephemeral
+- **No Redis:** Caching deferred until traffic justifies it; in-memory login lockout is ephemeral, and the rate limiter defaults to `memory://` (switch `MOVIEHUB_RATE_LIMIT_STORAGE_URI` to Redis before running multiple workers)
 - **Email password in DB:** Stored plaintext in `site_settings` (admin-only table); encrypting it adds complexity without meaningful security gain (admin can read .env too)
 - **Session-based auth:** Simpler than JWT for server-rendered HTML; no token refresh complexity
 - **Points ledger immutability:** No UPDATE/DELETE, every correction is a new credit/charge row

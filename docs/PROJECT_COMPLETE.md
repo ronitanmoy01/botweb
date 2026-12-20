@@ -2,7 +2,7 @@
 
 **Status:** All planned phases implemented  
 **Last updated:** December 2026  
-**Tests:** 264 passing (0 failures)  
+**Tests:** 295 passing (0 failures)  
 **Migration head:** `e2d4c8f7a1b3e5d9` (21 migrations)
 
 ## What Was Built
@@ -101,17 +101,18 @@ Values persist in the `site_settings` table, hydrate the live config at startup,
 - View tracking with bot filtering
 - Configurable display timezone (DB stores UTC)
 - Security headers (CSP, HSTS, frame denial, referrer policy, permissions policy)
-- `/healthz` with a real database check
+- Per-route rate limiting via slowapi — one central limiter, per-user/IP keys, trusted-proxy handling, friendly 429 pages and JSON with `Retry-After`
+- `/healthz` with a real database check (exempt from rate limiting)
 
 ## Statistics
 
 | Metric | Value |
 |---|---|
 | Python files under `app/` | 119 (including 21 migration revisions) |
-| HTML templates | 78 (+ 6 TXT email twins) |
+| HTML templates | 79 (+ 6 TXT email twins) |
 | Database tables | 46 |
 | Migrations | 21 (head `e2d4c8f7a1b3e5d9`) |
-| Tests | 264 (all passing, 24 files, ~99s) |
+| Tests | 295 (all passing, 25 files, ~95s) |
 | Coverage | No gate configured (`pytest-cov` not a dependency) |
 | Lines of code (app + tests) | ~16,800 |
 
@@ -124,7 +125,7 @@ botweb/
 │   ├── cli.py               `moviehub` console entry (serve, --migrate)
 │   ├── version.py           __version__
 │   ├── alembic.ini          Alembic config (script_location = migrations)
-│   ├── core/                config, database, templating, security, events, turnstile
+│   ├── core/                config, database, templating, security, events, turnstile, ratelimit
 │   ├── models/              users, catalog, community, vault, email, tokens, audit, settings,
 │   │                        friends, messaging, messages
 │   ├── services/            points, invitations, vault, email, email_worker, site_settings, media,
@@ -135,9 +136,9 @@ botweb/
 │   ├── routers/             admin, auth, member, community, public + health/seo
 │   ├── scripts/             create_admin, import_imdb, imdb_v2, add_points, seed_taxonomies
 │   ├── migrations/          21 Alembic revisions
-│   ├── templates/           78 HTML + 6 TXT
+│   ├── templates/           79 HTML + 6 TXT
 │   └── static/              css/app.css, js/chat.js, images/imdb-link.png
-├── tests/                   264 tests across 24 files
+├── tests/                   295 tests across 25 files
 ├── docs/                    PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
 │                            IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, this file
 ├── AGENTS.md
@@ -206,6 +207,7 @@ These were considered and left out; none are needed for the site to function:
 | SMTP password plaintext in DB | Database readers can see it | Keep it in `.env` instead |
 | IMDb scraper depends on curl-cffi | Cloudflare changes can break imports | Falls back to manual entry; add TMDB API |
 | No page cache | DB-bound latency under load | Add Redis when metrics justify |
+| Rate-limit counters in-process (`memory://`) | Reset on restart; each worker keeps its own buckets, so limits multiply with `--workers > 1` | Set `MOVIEHUB_RATE_LIMIT_STORAGE_URI=redis://…` before scaling out |
 | Session-based auth only | No token API for mobile/native clients | JWT layer if a mobile app is built |
 | No JSON-LD | Richer search results not available | Add schema.org Movie/TVSeries markup |
 
@@ -220,4 +222,4 @@ These were considered and left out; none are needed for the site to function:
 
 All planned phases are implemented and tested. The application is deployable — the only blockers are owner decisions (content rights, hosting), not missing functionality.
 
-264 tests pass. Migrations are at head. Settings work end to end.
+295 tests pass. Migrations are at head. Settings work end to end.

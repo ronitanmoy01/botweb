@@ -1,7 +1,7 @@
 # MovieHub — Testing
 
 **Last updated:** December 2026  
-**Test count:** 264 passing  
+**Test count:** 295 passing  
 **Coverage:** No gate configured (`pytest-cov` is not a project dependency)
 
 ## Test Strategy
@@ -10,7 +10,7 @@ MovieHub uses **integration-first testing**: hit real HTTP routes with FastAPI's
 
 **Why:**
 - Catches integration bugs (template rendering, session middleware, DB transactions)
-- Fast enough (264 tests in ~99s)
+- Fast enough (295 tests in ~95s)
 - No test doubles needed for repos/services (the stack is thin)
 - SQLite in a temp file, zero setup
 
@@ -38,6 +38,7 @@ tests/
   test_avatar.py                 # Avatar URL validation and rendering
   test_timezone.py               # local_dt filter, email timestamps
   test_security_fixes.py         # CSRF, login lockout, password validation
+  test_rate_limit.py             # slowapi: under/over limit, 429 shape, keys, proxy trust, exemptions (24 tests)
   test_header.py                 # Header rendering, navigation
   test_social_friends.py         # Send/accept/reject/cancel/remove, reciprocal, block
   test_social_messaging.py       # Conversation create, send, search, delete-for-me, privacy, idempotency
@@ -51,9 +52,9 @@ tests/
 **`tests/conftest.py`** runs before app import:
 
 1. Points `MOVIEHUB_DATABASE_URL` at a temp SQLite file (`tempfile.NamedTemporaryFile`)
-2. Sets `MOVIEHUB_ENVIRONMENT=test` (disables production secret check)
+2. Sets `MOVIEHUB_ENVIRONMENT=test` (disables production secret check) and `MOVIEHUB_RATE_LIMIT_ENABLED=false` (rate limiting off by default; `test_rate_limit.py` turns it on)
 3. Creates all tables via `Base.metadata.create_all()` (bypasses Alembic for speed)
-4. `_isolate_state()` deletes every row before each test — **new models must be added to that delete list** (social models already there: `UserReport`, `MessageReport`, `Notification`, `MessageDeletion`, `Message`, `ConversationMember`, `Conversation`, `UserPresence`, `UserBlock`, `Friendship`, `FriendRequest`; SSE adds `MessageEvent` and `MessageReaction`)
+4. `_isolate_state()` deletes every row before each test and calls `limiter.reset()` — **new models must be added to that delete list** (social models already there: `UserReport`, `MessageReport`, `Notification`, `MessageDeletion`, `Message`, `ConversationMember`, `Conversation`, `UserPresence`, `UserBlock`, `Friendship`, `FriendRequest`; SSE adds `MessageEvent` and `MessageReaction`)
 5. Tests define their own `client` fixture per module (`with TestClient(app) as client:`); conftest does not share one
 6. Seed/login/CSRF helpers (`_seed_user()`, `_seed_movie()`, `_login()`, `_csrf()`) are also defined locally in each test module
 7. Cleans up temp DB after all tests
@@ -154,6 +155,19 @@ def _seed_user(email: str, role: Role) -> User:
 - SQL injection: parameterized queries (SQLAlchemy handles)
 - XSS: user input escaped in templates (Jinja autoescape)
 
+### Rate Limiting (test_rate_limit.py, 24 tests)
+- **Budget:** requests under the limit succeed, the one past it returns `429`
+- **429 shape:** friendly JSON body, `Retry-After` header, `X-RateLimit-Limit`; endpoint `error_message` is used when set; browser `Accept: text/html` gets the rendered `errors/429.html`
+- **Identity:** per-account sign-in limit holds across different client IPs; key helpers return the expected `user:` / `ip:` / `account:` keys and empty keys without a form or session; anonymous traffic is not double-counted by stacked IP+user limits
+- **Isolation:** separate client IPs and separate users each get their own budget; anonymous and authenticated keys differ
+- **Proxies:** `X-Forwarded-For` / `X-Real-IP` are ignored from untrusted peers and honored from a configured trusted proxy; blank forwarded header falls back to the peer; a missing client address does not crash
+- **Switch:** `limiter.enabled = False` lets every request through
+- **Exemptions:** `/api/events/stream` and `/healthz` are never limited; static files are not limited
+- **Default limit:** an undecorated route (`/help/`) gets 120/min, then 429
+- **No regressions:** existing auth still works with limits on
+
+The suite sets `MOVIEHUB_RATE_LIMIT_ENABLED=false` in `conftest.py`; these tests turn the limiter on and call `limiter.reset()` before each test so windows are isolated.
+
 ### Social (test_social_*.py, _probe_social_routes.py)
 - **Friends** (test_social_friends.py): send/accept/reject/cancel/remove, reciprocal accept (B already requested A → A's send creates friendship), self-request refusal, block side effects (removes friendship, cancels pending requests)
 - **Messaging** (test_social_messaging.py): conversation creation and reuse (canonical pair), send persistence, blocked users, search, delete-for-me, `friends_only` privacy, `client_msg_id` idempotency
@@ -176,12 +190,15 @@ def _seed_user(email: str, role: Role) -> User:
 - `test_member_profile_message_button_respects_privacy` guards `can_message` permission checks
 - `test_no_delivery_receipt_when_recipient_offline` / `test_delivery_receipt_set_when_recipient_connected` guard the SSE delivery-receipt path
 - `test_typing_never_lands_in_replay_log` / `test_typing_frame_has_no_event_id` guard ephemeral-event non-persistence
+- `test_forwarded_headers_are_ignored_from_untrusted_peers` guards per-IP limits against `X-Forwarded-For` spoofing
+- `test_general_default_limit_covers_undecorated_routes` guards the default limit on routes under included routers (FastAPI 0.162 `_IncludedRouter` unwrapping)
+- `test_anonymous_traffic_is_not_double_counted_by_stacked_limits` guards the `exempt_when` stacking behavior
 
 ## Running Tests
 
 **Full suite:**
 ```bash
-uv run pytest -q  # 264 tests, ~99s
+uv run pytest -q  # 295 tests, ~95s
 ```
 
 **Social + SSE tests only:**
@@ -383,7 +400,7 @@ uv run pytest tests/ -q || exit 1
 2. **Real DB:** SQLite temp file, no in-memory mocks
 3. **No internal mocks:** Only external services (IMDb) stubbed
 4. **Regression-proof:** Every bug fix gets a test
-5. **Fast:** 264 tests in ~99s (acceptable for pre-commit)
+5. **Fast:** 295 tests in ~95s (acceptable for pre-commit)
 6. **Readable:** Test names describe behavior (`test_member_upload_creates_draft_title_and_pending_links`)
 7. **Idempotency matters:** Social services use idempotency keys; tests guard them (`test_duplicate_send_is_idempotent`)
 8. **Datetime convention enforced:** Naive UTC in DB; tests would 500 on an aware value

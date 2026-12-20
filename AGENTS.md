@@ -14,7 +14,7 @@ PostgreSQL in production, SQLite for development and tests.
 
 - **Version:** `0.0.1` (`app/version.py`)
 - **Migration head:** `e2d4c8f7a1b3e5d9` (21 revisions)
-- **Tests:** 264 in 24 files (`uv run pytest -q`)
+- **Tests:** 295 in 25 files (`uv run pytest -q`)
 - **Python:** 3.12+, dependencies managed with `uv`
 
 ## Quick start
@@ -62,16 +62,16 @@ app/
   cli.py                  `moviehub` console entry (serve, --migrate)
   version.py              __version__
   alembic.ini             Alembic config; script_location = %(here)s/migrations
-  core/                   config, async database, security, templating, events, turnstile
+  core/                   config, async database, security, templating, events, turnstile, ratelimit (slowapi)
   models/                 SQLAlchemy models (13 modules)
   services/               business logic (20 modules)
   routers/                public · auth · member · community · admin, plus health and seo
   dependencies/           get_current_user, require_roles, CSRF helpers
   scripts/                create_admin, import_imdb (+ imdb_v2), add_points, seed_taxonomies
   migrations/             Alembic env.py and 21 revisions under versions/
-  templates/              78 HTML + 6 TXT Jinja2 templates
+  templates/              79 HTML + 6 TXT Jinja2 templates
   static/                 css/app.css, js/chat.js, images/imdb-link.png
-tests/                    264 tests in 24 test_*.py files (+ conftest.py, _probe_social_routes.py)
+tests/                    295 tests in 25 test_*.py files (+ conftest.py, _probe_social_routes.py)
 docs/                     PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
                           IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ```
@@ -192,6 +192,14 @@ seconds. Details in `docs/ARCHITECTURE.md`.
 - **Turnstile:** optional Cloudflare bot check on login, register,
   forgot-password, and resend-verification; verified server-side and fails
   closed. Disabled only when `MOVIEHUB_TURNSTILE_SECRET_KEY` is blank.
+- **Rate limiting:** slowapi, one `Limiter` in `app/core/ratelimit.py`.
+  Policies are `@limit(...)` decorators on routes; never build a per-router
+  limiter. Key on the session user id for authenticated actions, client IP for
+  anonymous. `X-Forwarded-For` / `X-Real-IP` are trusted only when the socket
+  peer is listed in `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`. 429s render
+  `errors/429.html` for browsers and JSON for `/api/`, with `Retry-After`.
+  `/api/events/stream`, `/healthz`, and static files are exempt. Tests run with
+  the limiter off; `tests/test_rate_limit.py` turns it on and resets storage.
 - **Secrets:** never commit `.env`. The app refuses to start with the dev secret
   outside the `test` environment.
 - **Templates:** Jinja autoescape stays on; never mark user input safe.
@@ -204,16 +212,18 @@ Integration-first: tests hit real routes with `TestClient` against a temporary
 SQLite database. Only external services (the IMDb scraper) are stubbed.
 
 ```bash
-uv run pytest -q                      # 264 tests
+uv run pytest -q                      # 295 tests
 uv run pytest tests/test_social_*.py -q
 uv run pytest tests/test_sse_events.py -q
+uv run pytest tests/test_rate_limit.py -q
 ```
 
-- `tests/conftest.py` sets `MOVIEHUB_ENVIRONMENT=test`, points the DB at a temp
-  SQLite file, creates the schema with `create_all`, and wipes tables between
-  tests. **A new model must be added to the isolation delete list.**
+- `tests/conftest.py` sets `MOVIEHUB_ENVIRONMENT=test`, `MOVIEHUB_RATE_LIMIT_ENABLED=false`,
+  points the DB at a temp SQLite file, creates the schema with `create_all`, and
+  wipes tables between tests. **A new model must be added to the isolation
+  delete list.**
 - Largest suites: `test_vault.py` (52), `test_sse_events.py` (26),
-  `test_auth.py` (19), `test_points.py` (16).
+  `test_rate_limit.py` (24), `test_auth.py` (19), `test_points.py` (16).
 - `_probe_social_routes.py` is a manual probe, not a collected test.
 - No coverage gate is configured; `pytest-cov` is not a project dependency.
 - Every bug fix should land with a regression test.
@@ -259,13 +269,13 @@ context automatically.
   `MOVIEHUB_APP_BASE_URL`, `MOVIEHUB_TIMEZONE`, `MOVIEHUB_REGISTRATION_MODE`,
   `MOVIEHUB_REQUIRE_EMAIL_VERIFICATION`, SMTP values, token lifetimes, email
   retry/interval, `MOVIEHUB_RESEND_VERIFICATION_COOLDOWN_SECONDS`, Turnstile
-  keys.
+  keys, `MOVIEHUB_RATE_LIMIT_*`.
 - **Panel-editable:** site name, base URL, registration mode, verification,
   minimum password length, all points values, invitation expiry, and SMTP
   settings.
 - **Env-only:** environment, secret key, database URL, timezone, password max
   length, SMTP TLS/timeout, token lifetimes, email retry/interval, Turnstile
-  values.
+  values, and all rate-limit values.
 
 `.env.example` documents every current setting.
 
@@ -276,6 +286,7 @@ context automatically.
 | SSE dispatcher is in-process | Live events split across `--workers > 1` | Redis Pub/Sub `EventDispatcher` |
 | Email worker is per-process | Extra polling with multiple workers; duplicates are prevented on PostgreSQL by `SKIP LOCKED` | Run one app process |
 | In-memory login lockout | Resets on restart, per process | Shared store if that matters |
+| Rate-limit counters in-process (`memory://`) | Resets on restart; each worker keeps its own buckets, so limits multiply with `--workers > 1` | Set `MOVIEHUB_RATE_LIMIT_STORAGE_URI=redis://…` before scaling out (no code change) |
 | IMDb scraper depends on curl-cffi | Cloudflare changes can break imports | Fall back to manual fields or TMDB |
 | Tailwind/HTMX from CDN | Runtime third-party dependency; CSP needs `unsafe-inline` | Compile Tailwind, vendor HTMX with SRI |
 | SMTP password stored plaintext in `site_settings` | DB readers can see it | Keep it in `.env`, leave the panel field blank |

@@ -2,7 +2,7 @@
 
 **Last updated:** December 2026  
 **Migration head:** `e2d4c8f7a1b3e5d9`  
-**Tests:** 264 passing
+**Tests:** 295 passing
 
 ## Before anything else
 
@@ -228,7 +228,7 @@ If mail is misconfigured the site still works: the worker logs a warning and doe
 
 ## Rate Limiting
 
-Every route is protected with `slowapi` (one central `Limiter` in `app/core/ratelimit.py`; endpoint policies sit on the route decorators).
+Routes are rate-limited with `slowapi` (one central `Limiter` in `app/core/ratelimit.py`; endpoint policies sit on the route decorators). Every route inherits the general default unless it has its own policy or is exempt (SSE, `/healthz`, static files).
 
 **Environment variables** (all `MOVIEHUB_` prefixed):
 

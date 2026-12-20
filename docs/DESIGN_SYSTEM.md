@@ -422,6 +422,8 @@ Simple, one-line message. No illustrations.
 </section>
 ```
 
+**429:** `app/templates/errors/429.html` follows the same shape, with `{{ message }}` supplied by the rate limiter (a generic "too many requests" line, or the endpoint's own `error_message`).
+
 ## CSS Architecture
 
 **`app/static/css/app.css` (9 lines):**

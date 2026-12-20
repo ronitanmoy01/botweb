@@ -1,7 +1,7 @@
 # MovieHub — Database Schema
 
 **Last updated:** December 2026  
-**Migration head:** `e2d4c8f7a1b3e5d9` | **Tests:** 264 passing
+**Migration head:** `e2d4c8f7a1b3e5d9` | **Tests:** 295 passing
 
 All tables generally use:
 - `CHAR(32)` for IDs (lowercase hex UUIDs without hyphens) — exceptions: `message_events.id` is an autoincrement `INTEGER`, `site_settings.key` is the `VARCHAR(64)` PK, and `conversation_members`/`message_deletions` use composite primary keys

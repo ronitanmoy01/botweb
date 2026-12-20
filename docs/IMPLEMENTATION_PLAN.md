@@ -1,7 +1,7 @@
 # MovieHub — Implementation Plan
 
 **Last updated:** December 2026  
-**Status:** Phases 1–12 complete (264 tests passing, 26 SSE)
+**Status:** Phases 1–12 complete (295 tests passing, 26 SSE)
 
 ## Overview
 
@@ -217,10 +217,10 @@ MovieHub was built incrementally in 12 phases, from empty repo to deployable pla
 
 ## Current State
 
-**Test suite:** 264 tests passing (26 social + 26 SSE), ~99s  
+**Test suite:** 295 tests passing (26 social + 26 SSE + 24 rate-limit), ~95s  
 **Lines of code:** ~16,800 (app + tests)  
 **Migrations:** 21 (head `e2d4c8f7a1b3e5d9`)  
-**Templates:** 78 HTML + 6 TXT (public, auth, member, community, messaging, admin, emails, macros, components)
+**Templates:** 79 HTML + 6 TXT (public, auth, member, community, messaging, admin, errors, emails, macros, components)
 
 **Deployed:** No (local dev only)  
 **Production-ready:** Yes (except content rights confirmation, hosting decision)
@@ -234,6 +234,7 @@ MovieHub was built incrementally in 12 phases, from empty repo to deployable pla
 5. **Session-based auth:** No token refresh, no mobile app support (SSR only)
 6. **CSP allows unsafe-inline:** Templates use inline `<script>` and `onclick=`; for stricter CSP, move JS to external files
 7. **Tailwind CDN:** Production should compile Tailwind (standalone CLI) and vendor HTMX with SRI hash
+8. **Rate-limit storage is in-process:** `memory://` resets on restart and each worker keeps its own buckets; set `MOVIEHUB_RATE_LIMIT_STORAGE_URI` to Redis before scaling past one worker
 
 ## Future Phases (Not Started)
 
