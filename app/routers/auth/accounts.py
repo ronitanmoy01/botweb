@@ -8,6 +8,7 @@ from starlette.responses import Response
 
 from app.core.config import get_settings
 from app.core.database import get_session
+from app.core.ratelimit import account, auth_only, limit, no_account, per_ip
 from app.core.security import (
     DUMMY_PASSWORD_HASH,
     clear_login_failures,
@@ -45,6 +46,8 @@ async def login_form(request: Request) -> Response:
 
 
 @router.post("/login/")
+@limit("5/minute;20/hour", key_func=per_ip, scope="login", error_message="Too many sign-in attempts. Try again later.")
+@limit("5/minute;20/hour", key_func=account, scope="login_account", error_message="Too many sign-in attempts for this account. Try again later.", exempt_when=no_account)
 async def login_submit(
     request: Request,
     email: str = Form(""),
@@ -112,6 +115,7 @@ async def register_form(request: Request, invite: str = Query(""), session: Asyn
 
 
 @router.post("/register/")
+@limit("3/hour", key_func=per_ip, scope="register", error_message="Too many accounts created from this address. Try again later.")
 async def register_submit(
     request: Request,
     email: str = Form(""),
@@ -219,6 +223,7 @@ def _utcnow():
 
 
 @router.post("/logout/")
+@limit("5/minute", key_func=auth_only, scope="logout", error_message="Logging out too quickly. Try again shortly.")
 async def logout(request: Request, csrf_token: str = Form("")) -> Response:
     check_csrf(request, csrf_token)
     request.session.clear()

@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
+from app.core.ratelimit import limit, per_ip
 from app.core.templating import templates
 from app.models.catalog import Movie, MovieStatus, Series
 from app.services.media import slugify
@@ -35,6 +36,7 @@ def _matching_name(fields: list[str], slug: str) -> str | None:
 
 
 @router.get("/person/{slug}/", response_class=HTMLResponse)
+@limit("120/minute", key_func=per_ip, scope="person_detail")
 async def person_detail(request: Request, slug: str, session: AsyncSession = Depends(get_session)):
     # People are stored as comma-separated names; match by slugifying each name so
     # hyphenated names ("Cho Yeo-jeong" -> cho-yeo-jeong) resolve exactly.

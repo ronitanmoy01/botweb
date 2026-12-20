@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import SessionLocal, get_session
 from app.core.events import dispatcher, format_sse, heartbeat, replay_events
+from app.core.ratelimit import exempt
 from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.services import presence
@@ -87,6 +88,7 @@ async def _event_stream(user_id: uuid.UUID, last_event_id: int | None) -> AsyncI
 
 
 @router.get("/api/events/stream")
+@exempt
 async def event_stream(
     request: Request,
     user: User = Depends(get_current_user),

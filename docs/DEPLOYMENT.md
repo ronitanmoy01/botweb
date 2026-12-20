@@ -226,6 +226,36 @@ Gmail requires a 16-character app password — never the account password. Port 
 
 If mail is misconfigured the site still works: the worker logs a warning and does not start. Verification and reset links then only exist in the mail log, so admins can retrieve them manually.
 
+## Rate Limiting
+
+Every route is protected with `slowapi` (one central `Limiter` in `app/core/ratelimit.py`; endpoint policies sit on the route decorators).
+
+**Environment variables** (all `MOVIEHUB_` prefixed):
+
+| Variable | Default | Notes |
+|---|---|---|
+| `MOVIEHUB_RATE_LIMIT_ENABLED` | `true` | Master switch; `false` disables every limit (tests set this). |
+| `MOVIEHUB_RATE_LIMIT_DEFAULT` | `120/minute` | Fallback for routes without their own limit. Blank disables the fallback. |
+| `MOVIEHUB_RATE_LIMIT_STORAGE_URI` | `memory://` | `memory://` is process-local and resets on restart. Use `redis://host:6379/0` (or any `limits` backend) when running multiple workers/instances. |
+| `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES` | *(blank)* | Comma-separated proxy IPs whose `X-Forwarded-For` / `X-Real-IP` headers are trusted. Blank means only the socket peer is used — behind an unlisted proxy every client shares the proxy's bucket (still safe, just coarse). |
+| `MOVIEHUB_RATE_LIMIT_STRATEGY` | `fixed-window` | `fixed-window` or `moving-window`. |
+
+**Enforcement rules:**
+
+- **Identity:** authenticated actions key on the session user id; anonymous traffic keys on the client IP. Sensitive policies stack two limits — sign-in is `5/minute;20/hour` per IP *and* per submitted account; search is `60/minute` per IP *and* per signed-in user. The user/account half is exempt (`exempt_when=anonymous` / `no_account`) when the request has no identity to key on, so anonymous traffic is counted once per IP, not twice.
+- **Proxies:** forwarded headers are read only when the socket peer is in `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`, so a client cannot spoof a new identity to dodge a per-IP limit. Set that variable to your Northflank/nginx load-balancer address(es) so limits track the real client. `X-Forwarded-For` uses its left-most entry; `X-Real-IP` is the fallback.
+- **429 responses:** browsers get the rendered `errors/429.html` page, API/JSON clients get `{"error": "<message>"}`; both carry `Retry-After` (seconds) and `X-RateLimit-*` headers. Nothing internal is exposed.
+- **SSE and probes:** `/api/events/stream` is exempt so long-lived streams and heartbeats are never counted, and `/healthz` is exempt so the load balancer's uptime probe cannot be throttled. Static files are not limited.
+- **Tests:** the suite sets `MOVIEHUB_RATE_LIMIT_ENABLED=false`; `tests/test_rate_limit.py` turns it on per test and resets storage.
+
+**Default endpoint limits:** sign-in `5/min;20/hr` (IP + account), registration `3/hr` (IP), password-reset request `3/hr` (IP + account), password-reset submit `5/hr` (IP + account), email verification `5/hr` (IP + user), resend verification `3/hr` (user), logout `5/min`, profile name `10/hr`, avatar `5/hr`, privacy settings `20/hr`, invite create `10/hr`, invite revoke `20/hr`, contribution submit `10/hr`, suggest link `20/hr`, send message `30/min;300/hr`, message search `30/min`, reactions `60/min`, edit/delete/mute message `20-30/min`, message read/typing/presence/sync `120/min`, friend send/remove/block/unblock/reject/cancel `30/hr`, friend accept `20/hr`, favorite/watchlist toggle `30/min`, comments `15/min;100/hr`, comment edit/delete `20/min`, reviews `10/hr`, rating delete `20/min`, reports `10/hr`, notifications `60-120/min`, search `60/min` (IP + user), title detail `120/min` (IP), public profile `120/min` (IP), general default `120/min` (IP or user — covers admin-panel mutations and undecorated GETs).
+
+**Customizing a limit:** change the value in the route's decorator, e.g. `@limit("5/minute;20/hour", key_func=per_ip, scope="login")` in `app/routers/auth/accounts.py`. Routes without `scope` get independent per-endpoint buckets; routes sharing a `scope` share one budget (the HTML and JSON send-message routes both use `message_send`). Leave a route undecorated to inherit `RATE_LIMIT_DEFAULT`.
+
+**Policy rows with no matching route:** the app has no separate "accept invitation" route (accepting an invitation *is* the registration form, covered by `3/hr` per IP, which is stricter than 20/hr), no standalone "change password" route (password changes go through reset-password, `5/hr` per IP and account), and no contact form. If one of those is added later, decorate it with the matching limit.
+
+**Memory storage caveat:** with `memory://` the counters live in one process's RAM. A restart clears every bucket, and `--workers > 1` or multiple instances each keep their own, so effective limits multiply per worker. Point `MOVIEHUB_RATE_LIMIT_STORAGE_URI` at Redis before scaling out; no code changes are needed.
+
 ## Health Check
 
 `GET /healthz` runs `SELECT 1` and returns 503 if the database is unreachable. Point the load balancer / uptime monitor at it.
@@ -242,6 +272,7 @@ If mail is misconfigured the site still works: the worker logs a warning and doe
 - [ ] `MOVIEHUB_REQUIRE_EMAIL_VERIFICATION=true` if you rely on the referral-reward deferral
 - [ ] Backups configured
 - [ ] Error monitoring configured
+- [ ] `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES` lists your load balancer, or per-IP limits are coarse (see Rate Limiting)
 - [ ] Dependencies updated (`uv lock --upgrade` on a schedule, test before deploy)
 
 ## Backup

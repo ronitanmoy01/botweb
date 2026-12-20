@@ -9,6 +9,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
+from app.core.ratelimit import auth_only, limit
 from app.core.templating import templates
 from app.dependencies.auth import check_csrf, get_current_user
 from app.models.friends import FriendRequest, FriendRequestStatus, Friendship, UserBlock
@@ -113,6 +114,7 @@ async def friend_requests(
 
 
 @router.post("/friends/send/", response_model=None)
+@limit("30/hour", key_func=auth_only, scope="friend_send", error_message="Too many friend requests. Try again later.")
 async def send_friend_request(
     request: Request,
     recipient_id: str = Form(...),
@@ -145,6 +147,7 @@ async def send_friend_request(
 
 
 @router.post("/friends/accept/", response_model=None)
+@limit("20/hour", key_func=auth_only, scope="friend_accept", error_message="Too many friend actions. Try again later.")
 async def accept_friend_request(
     request: Request,
     request_id: str = Form(...),
@@ -168,6 +171,7 @@ async def accept_friend_request(
 
 
 @router.post("/friends/reject/", response_model=None)
+@limit("30/hour", key_func=auth_only, scope="friend_reject")
 async def reject_friend_request(
     request: Request,
     request_id: str = Form(...),
@@ -185,6 +189,7 @@ async def reject_friend_request(
 
 
 @router.post("/friends/cancel/", response_model=None)
+@limit("30/hour", key_func=auth_only, scope="friend_cancel")
 async def cancel_friend_request(
     request: Request,
     request_id: str = Form(...),
@@ -202,6 +207,7 @@ async def cancel_friend_request(
 
 
 @router.post("/friends/remove/", response_model=None)
+@limit("30/hour", key_func=auth_only, scope="friend_remove")
 async def remove_friend_action(
     request: Request,
     friend_id: str = Form(...),
@@ -243,6 +249,7 @@ async def blocked_list(
 
 
 @router.post("/friends/block/", response_model=None)
+@limit("30/hour", key_func=auth_only, scope="friend_block")
 async def block_user_action(
     request: Request,
     blocked_id: str = Form(...),
@@ -260,6 +267,7 @@ async def block_user_action(
 
 
 @router.post("/friends/unblock/", response_model=None)
+@limit("30/hour", key_func=auth_only, scope="friend_unblock")
 async def unblock_user_action(
     request: Request,
     blocked_id: str = Form(...),

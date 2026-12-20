@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
+from app.core.ratelimit import auth_only, limit
 from app.core.templating import templates
 from app.dependencies.auth import check_csrf, get_current_user
 from app.models.user import User
@@ -44,6 +45,7 @@ async def privacy_page(request: Request, user: User = Depends(get_current_user))
 
 
 @router.post("/settings/privacy/", response_model=None)
+@limit("20/hour", key_func=auth_only, scope="privacy_update", error_message="Too many settings changes. Try again later.")
 async def privacy_save(
     request: Request,
     message_privacy: str = Form(...),

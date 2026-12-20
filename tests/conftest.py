@@ -16,6 +16,9 @@ os.environ["MOVIEHUB_REGISTRATION_MODE"] = "invite_only"
 # var, and a real .env key would re-enable Turnstile and fail every login test.
 os.environ["MOVIEHUB_TURNSTILE_SITE_KEY"] = ""
 os.environ["MOVIEHUB_TURNSTILE_SECRET_KEY"] = ""
+# Rate limiting is off for the existing suite; tests/test_rate_limit.py turns it on
+# per test and resets its storage in between.
+os.environ["MOVIEHUB_RATE_LIMIT_ENABLED"] = "false"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -84,4 +87,6 @@ def _isolate_state():
 
     asyncio.run(clear())
     security._login_failures.clear()
+    from app.core.ratelimit import limiter
+    limiter.reset()
     yield

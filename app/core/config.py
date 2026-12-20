@@ -76,6 +76,22 @@ class Settings(BaseSettings):
     # Resend-verification cooldown, in seconds.
     resend_verification_cooldown_seconds: int = 60
 
+    # ---- Rate limiting (slowapi) ----
+    # Master switch: when false, no request is rate limited (used in tests and for
+    # quick rollback). Never disable in production without a reason.
+    rate_limit_enabled: bool = True
+    # Fallback applied to every request not covered by an explicit endpoint limit.
+    rate_limit_default: str = "120/minute"
+    # slowapi/limits storage backend. memory:// is process-local and resets on
+    # restart; point this at a shared redis:// URL for multi-instance deploys.
+    rate_limit_storage_uri: str = "memory://"
+    # Comma-separated list of proxy IPs (e.g. the Northflank load balancer) whose
+    # X-Forwarded-For / X-Real-IP headers are trusted. Everything else falls back
+    # to the socket peer address, so clients can't spoof their identity.
+    rate_limit_trusted_proxies: str = ""
+    # slowapi strategy: fixed-window (default) or moving-window.
+    rate_limit_strategy: str = "fixed-window"
+
     @property
     def local_zone(self):
         """ZoneInfo for the site's display timezone; falls back to UTC if invalid."""

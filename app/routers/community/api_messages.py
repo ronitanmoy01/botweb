@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.events import dispatcher
+from app.core.ratelimit import auth_only, limit
 from app.dependencies.auth import check_csrf, get_current_user
 from app.models.messaging import Conversation
 from app.models.user import User
@@ -84,6 +85,7 @@ def _send_rate_limit(user_id: UUID) -> bool:
 
 
 @router.post("/api/messages/send")
+@limit("30/minute;300/hour", key_func=auth_only, scope="message_send", error_message="You're sending messages too fast. Slow down a little.")
 async def send_message(request: Request, session: AsyncSession = Depends(get_session)):
     body = await _body(request)
     check_csrf(request, str(body.get("csrf_token", "")))
@@ -112,6 +114,7 @@ async def send_message(request: Request, session: AsyncSession = Depends(get_ses
 
 
 @router.post("/api/messages/edit")
+@limit("20/minute", key_func=auth_only, scope="message_edit")
 async def edit_message(request: Request, session: AsyncSession = Depends(get_session)):
     user, body, err = await _ctx(request, session)
     if err:
@@ -124,6 +127,7 @@ async def edit_message(request: Request, session: AsyncSession = Depends(get_ses
 
 
 @router.post("/api/messages/delete")
+@limit("20/minute", key_func=auth_only, scope="message_delete")
 async def delete_message(request: Request, session: AsyncSession = Depends(get_session)):
     user, body, err = await _ctx(request, session)
     if err:
@@ -139,6 +143,7 @@ async def delete_message(request: Request, session: AsyncSession = Depends(get_s
 
 
 @router.post("/api/messages/reactions")
+@limit("60/minute", key_func=auth_only, scope="message_reactions")
 async def reactions(request: Request, session: AsyncSession = Depends(get_session)):
     user, body, err = await _ctx(request, session)
     if err:
@@ -155,6 +160,7 @@ async def reactions(request: Request, session: AsyncSession = Depends(get_sessio
 
 
 @router.post("/api/messages/typing")
+@limit("120/minute", key_func=auth_only, scope="message_typing")
 async def typing(request: Request, session: AsyncSession = Depends(get_session)):
     user, body, err = await _ctx(request, session)
     if err:
@@ -189,6 +195,7 @@ async def typing(request: Request, session: AsyncSession = Depends(get_session))
 
 
 @router.post("/api/messages/read")
+@limit("120/minute", key_func=auth_only, scope="message_read")
 async def mark_read(request: Request, session: AsyncSession = Depends(get_session)):
     user, body, err = await _ctx(request, session)
     if err:
@@ -202,6 +209,7 @@ async def mark_read(request: Request, session: AsyncSession = Depends(get_sessio
 
 
 @router.post("/api/messages/presence")
+@limit("120/minute", key_func=auth_only, scope="message_presence")
 async def presence_touch(request: Request, session: AsyncSession = Depends(get_session)):
     user, body, err = await _ctx(request, session)
     if err:
@@ -211,6 +219,7 @@ async def presence_touch(request: Request, session: AsyncSession = Depends(get_s
 
 
 @router.post("/api/messages/sync")
+@limit("120/minute", key_func=auth_only, scope="message_sync")
 async def sync(request: Request, session: AsyncSession = Depends(get_session)):
     user, body, err = await _ctx(request, session)
     if err:

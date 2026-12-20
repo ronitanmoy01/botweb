@@ -6,6 +6,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
 from app.core.database import get_session
+from app.core.ratelimit import anonymous, limit, per_ip, signed_in
 from app.core.templating import templates
 from app.dependencies.auth import get_current_user
 from app.models.analytics import View
@@ -70,6 +71,7 @@ async def movies_list(request: Request, session: AsyncSession = Depends(get_sess
 
 
 @router.get("/movie/{slug}/", response_class=HTMLResponse)
+@limit("120/minute", key_func=per_ip, scope="movie_detail")
 async def movie_detail(
     request: Request,
     slug: str,
@@ -122,6 +124,7 @@ async def series_list(request: Request, session: AsyncSession = Depends(get_sess
 
 
 @router.get("/series/{slug}/", response_class=HTMLResponse)
+@limit("120/minute", key_func=per_ip, scope="series_detail")
 async def series_detail(
     request: Request,
     slug: str,
@@ -270,6 +273,8 @@ async def _search(session: AsyncSession, query: str) -> tuple[list, list]:
 
 
 @router.get("/search/", response_class=HTMLResponse)
+@limit("60/minute", key_func=per_ip, scope="search", error_message="You're searching too fast. Slow down a little.")
+@limit("60/minute", key_func=signed_in, scope="search_user", error_message="You're searching too fast. Slow down a little.", exempt_when=anonymous)
 async def search(request: Request, q: str = "", session: AsyncSession = Depends(get_session)) -> HTMLResponse:
     query = q.strip()[:100]
     movies, series_rows = await _search(session, query)
@@ -279,6 +284,8 @@ async def search(request: Request, q: str = "", session: AsyncSession = Depends(
 
 
 @router.get("/search/results/", response_class=HTMLResponse)
+@limit("60/minute", key_func=per_ip, scope="search", error_message="You're searching too fast. Slow down a little.")
+@limit("60/minute", key_func=signed_in, scope="search_user", error_message="You're searching too fast. Slow down a little.", exempt_when=anonymous)
 async def search_results(request: Request, q: str = "", session: AsyncSession = Depends(get_session)) -> HTMLResponse:
     # Results fragment for live search; the page itself includes the same partial.
     query = q.strip()[:100]

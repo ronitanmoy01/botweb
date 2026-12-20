@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_session
+from app.core.ratelimit import account, limit, no_account, per_ip
 from app.core.security import (
     DUMMY_PASSWORD_HASH,
     clear_login_failures,
@@ -60,6 +61,8 @@ async def forgot_password_form(request: Request) -> HTMLResponse:
 
 
 @router.post("/forgot-password/", response_class=HTMLResponse)
+@limit("3/hour", key_func=per_ip, scope="forgot_password", error_message="Too many reset requests. Try again later.")
+@limit("3/hour", key_func=account, scope="forgot_password_account", error_message="Too many reset requests for this account. Try again later.", exempt_when=no_account)
 async def forgot_password_submit(
     request: Request,
     email: str = Form(""),
@@ -124,6 +127,8 @@ async def reset_password_form(
 
 
 @router.post("/reset-password/{token}/", response_class=HTMLResponse)
+@limit("5/hour", key_func=per_ip, scope="reset_password", error_message="Too many password changes. Try again later.")
+@limit("5/hour", key_func=account, scope="reset_password_account", error_message="Too many password changes. Try again later.", exempt_when=no_account)
 async def reset_password_submit(
     request: Request,
     token: str,

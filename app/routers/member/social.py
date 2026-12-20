@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_session
+from app.core.ratelimit import auth_only, limit
 from app.dependencies.auth import check_csrf, get_current_user
 from app.models.catalog import Comment, Favorite, Movie, MovieStatus, Review, Series, Watchlist
 from app.models.user import User
@@ -133,6 +134,7 @@ async def _submit_comment(request: Request, session: AsyncSession, user: User, k
 
 
 @router.post("/ratings/{review_id}/delete/", response_model=None)
+@limit("20/minute", key_func=auth_only, scope="rating_delete")
 async def delete_review(
     request: Request,
     review_id: uuid.UUID,
@@ -153,6 +155,7 @@ async def delete_review(
 
 
 @router.post("/comments/{comment_id}/edit/", response_model=None)
+@limit("20/minute", key_func=auth_only, scope="comment_edit")
 async def edit_comment(
     request: Request,
     comment_id: uuid.UUID,
@@ -179,6 +182,7 @@ async def edit_comment(
 
 
 @router.post("/comments/{comment_id}/delete/", response_model=None)
+@limit("20/minute", key_func=auth_only, scope="comment_delete")
 async def delete_comment(
     request: Request,
     comment_id: uuid.UUID,
@@ -199,6 +203,7 @@ async def delete_comment(
 
 
 @router.post("/movie/{slug}/rate/", response_model=None)
+@limit("10/hour", key_func=auth_only, scope="review_submit", error_message="Too many reviews. Try again later.")
 async def movie_rate_add(
     request: Request,
     slug: str,
@@ -213,6 +218,7 @@ async def movie_rate_add(
 
 
 @router.post("/series/{slug}/rate/", response_model=None)
+@limit("10/hour", key_func=auth_only, scope="review_submit", error_message="Too many reviews. Try again later.")
 async def series_rate_add(
     request: Request,
     slug: str,
@@ -227,6 +233,7 @@ async def series_rate_add(
 
 
 @router.post("/movie/{slug}/comments/", response_model=None)
+@limit("15/minute;100/hour", key_func=auth_only, scope="comment_submit", error_message="You're commenting too fast. Slow down a little.")
 async def movie_comment_add(
     request: Request,
     slug: str,
@@ -242,6 +249,7 @@ async def movie_comment_add(
 
 
 @router.post("/series/{slug}/comments/", response_model=None)
+@limit("15/minute;100/hour", key_func=auth_only, scope="comment_submit", error_message="You're commenting too fast. Slow down a little.")
 async def series_comment_add(
     request: Request,
     slug: str,

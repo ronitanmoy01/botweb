@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_session
+from app.core.ratelimit import anonymous, auth_only, limit, per_ip, signed_in
 from app.core.security import login_locked, record_login_failure
 from app.core.templating import format_local_dt, templates
 from app.core.turnstile import verify_turnstile
@@ -41,6 +42,8 @@ def _is_verified(user: User) -> bool:
 
 
 @router.get("/verify-email/{token}/", response_class=HTMLResponse)
+@limit("5/hour", key_func=per_ip, scope="email_verify", error_message="Too many verification attempts. Try again later.")
+@limit("5/hour", key_func=signed_in, scope="email_verify_user", error_message="Too many verification attempts. Try again later.", exempt_when=anonymous)
 async def verify_email(
     request: Request, token: str, session: AsyncSession = Depends(get_session)
 ) -> HTMLResponse:
@@ -63,6 +66,7 @@ async def verify_email(
 
 
 @router.post("/resend-verification/", response_class=HTMLResponse)
+@limit("3/hour", key_func=auth_only, scope="resend_verification", error_message="You've requested a new link too many times. Try again later.")
 async def resend_verification(
     request: Request,
     csrf_token: str = Form(""),

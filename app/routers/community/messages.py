@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
+from app.core.ratelimit import auth_only, limit
 from app.core.templating import templates
 from app.dependencies.auth import check_csrf, get_current_user
 from app.models.messaging import Conversation, ConversationMember, Message, MessageDeletion
@@ -45,6 +46,7 @@ async def inbox(
 
 # Static path must be declared before /messages/{recipient_id}/ or it never matches.
 @router.get("/messages/search/", response_class=HTMLResponse)
+@limit("30/minute", key_func=auth_only, scope="message_search")
 async def message_search(
     request: Request,
     q: str = Query(""),
@@ -148,6 +150,7 @@ async def history_partial(
 
 
 @router.post("/messages/{recipient_id}/send/", response_model=None)
+@limit("30/minute;300/hour", key_func=auth_only, scope="message_send", error_message="You're sending messages too fast. Slow down a little.")
 async def send_message_action(
     request: Request,
     recipient_id: str,
@@ -172,6 +175,7 @@ async def send_message_action(
 
 
 @router.post("/messages/{recipient_id}/read/", response_model=None)
+@limit("120/minute", key_func=auth_only, scope="message_read")
 async def mark_read_action(
     request: Request,
     recipient_id: str,
@@ -198,6 +202,7 @@ async def mark_read_action(
 
 
 @router.post("/messages/{recipient_id}/mute/", response_model=None)
+@limit("30/hour", key_func=auth_only, scope="message_mute")
 async def mute_action(
     request: Request,
     recipient_id: str,
@@ -220,6 +225,7 @@ async def mute_action(
 
 
 @router.post("/messages/{recipient_id}/delete/", response_model=None)
+@limit("20/minute", key_func=auth_only, scope="message_delete")
 async def delete_message_action(
     request: Request,
     recipient_id: str,
@@ -242,6 +248,7 @@ async def delete_message_action(
 
 
 @router.post("/report/user/", response_model=None)
+@limit("10/hour", key_func=auth_only, scope="report_user", error_message="Too many reports. Try again later.")
 async def report_user(
     request: Request,
     reported_user_id: str = Form(...),

@@ -3,9 +3,11 @@ import logging
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.staticfiles import StaticFiles
+from slowapi.errors import RateLimitExceeded
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.core.config import APP_DIR, BASE_DIR, get_settings
+from app.core.ratelimit import RouteAwareSlowAPIMiddleware, limiter, rate_limit_exceeded
 from app.core.templating import templates
 from app.dependencies.auth import get_current_user
 from app.routers import health, seo
@@ -98,6 +100,10 @@ def create_app() -> FastAPI:
             except (asyncio.TimeoutError, Exception):  # noqa: BLE001 - shutdown must not hang
                 _email_worker_task.cancel()
 
+    # General default limit for routes without their own decorator. Added before
+    # SessionMiddleware so it runs after it and can key on the signed-in user;
+    # static assets and decorated routes are skipped by slowapi itself.
+    app.add_middleware(RouteAwareSlowAPIMiddleware)
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.secret_key,
@@ -165,6 +171,11 @@ def create_app() -> FastAPI:
     @app.exception_handler(404)
     async def not_found(request: Request, exc):
         return templates.TemplateResponse(request, "errors/404.html", {"page_title": "Not found"}, status_code=404)
+
+    # Rate limiting: the decorators raise RateLimitExceeded; this turns it into a
+    # friendly 429 with Retry-After before it can bubble up as an internal error.
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded)
 
     return app
 

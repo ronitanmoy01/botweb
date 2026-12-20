@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_session
+from app.core.ratelimit import auth_only, limit
 from app.core.security import hash_password
 from app.core.templating import templates
 from app.dependencies.auth import check_csrf, get_csrf_token, get_current_user
@@ -70,6 +71,7 @@ async def my_invites(
 
 
 @router.post("/my/invites/create/", response_class=HTMLResponse)
+@limit("10/hour", key_func=auth_only, scope="invite_create", error_message="Too many invitations. Try again later.")
 async def create_invite(
     request: Request,
     email: str = Form(""),
@@ -136,6 +138,7 @@ async def create_invite(
 
 
 @router.post("/my/invites/{invite_id}/revoke/", response_model=None)
+@limit("20/hour", key_func=auth_only, scope="invite_revoke")
 async def revoke_invite(
     request: Request,
     invite_id: uuid.UUID,
@@ -208,6 +211,7 @@ async def contribute_form(
 
 
 @router.post("/contribute/", response_class=HTMLResponse)
+@limit("10/hour", key_func=auth_only, scope="contribute_submit", error_message="Too many submissions. Try again later.")
 async def submit_contribution(
     request: Request,
     kind: str = Form("movie"),
@@ -373,6 +377,7 @@ async def submit_contribution(
 
 @router.post("/movie/{slug}/suggest-link/", response_model=None)
 @router.post("/series/{slug}/suggest-link/", response_model=None)
+@limit("20/hour", key_func=auth_only, scope="suggest_link", error_message="Too many link suggestions. Try again later.")
 async def suggest_link(
     request: Request,
     slug: str,

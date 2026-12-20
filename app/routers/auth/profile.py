@@ -6,6 +6,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
 from app.core.database import get_session
+from app.core.ratelimit import auth_only, limit
 from app.core.templating import templates
 from app.dependencies.auth import check_csrf, get_csrf_token, get_current_user
 from app.models.catalog import Comment, Favorite, Review, Watchlist
@@ -38,6 +39,7 @@ async def edit_profile(request: Request, user: User | None = Depends(get_current
 
 
 @router.post("/profile/name/", response_model=None)
+@limit("10/hour", key_func=auth_only, scope="profile_name", error_message="Too many profile updates. Try again later.")
 async def change_name(
     request: Request,
     display_name: str = Form(""),
@@ -88,6 +90,7 @@ async def change_name(
 
 
 @router.post("/profile/avatar/", response_model=None)
+@limit("5/hour", key_func=auth_only, scope="profile_avatar", error_message="Too many avatar changes. Try again later.")
 async def update_avatar(
     request: Request,
     avatar_url: str = Form(""),
