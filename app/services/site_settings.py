@@ -33,6 +33,11 @@ SMTP_USE_SSL = "smtp_use_ssl"
 MAIL_FROM_ADDRESS = "mail_from_address"
 MAIL_FROM_NAME = "mail_from_name"
 SUPPORT_EMAIL = "support_email"
+# Rate limits: one row per policy scope ("rate_limit:<scope>") plus the fallback
+# limit. The scope names and declared defaults live in app/core/ratelimit.py; a
+# stored value overrides the decorator's default without a restart.
+RATE_LIMIT_DEFAULT = "rate_limit_default"
+RATE_LIMIT_PREFIX = "rate_limit:"
 
 MODE_PUBLIC = "public"
 MODE_INVITE_ONLY = "invite_only"
@@ -95,6 +100,9 @@ def apply_live(overrides: dict[str, str], settings) -> None:
     Called at startup and after a save, so a change shows up immediately in this
     process while the database row carries it across restarts and other workers.
     An empty SMTP password is skipped: blank means "keep whatever .env says".
+
+    Rate limits are not attributes of `settings` — they are pushed onto the live
+    limiter instead, so an edited budget takes effect on the next request.
     """
     for key, attr in _LIVE.items():
         raw = overrides.get(key)
@@ -110,6 +118,18 @@ def apply_live(overrides: dict[str, str], settings) -> None:
         else:
             value = raw
         setattr(settings, attr, value)
+
+    from app.core import ratelimit
+
+    policies = {
+        key[len(RATE_LIMIT_PREFIX):]: raw
+        for key, raw in overrides.items()
+        if key.startswith(RATE_LIMIT_PREFIX) and raw
+    }
+    if policies:
+        ratelimit.set_policies(policies)
+    if RATE_LIMIT_DEFAULT in overrides:
+        ratelimit.set_default_limit(overrides[RATE_LIMIT_DEFAULT])
 
 
 async def apply_stored(session: AsyncSession, settings) -> None:

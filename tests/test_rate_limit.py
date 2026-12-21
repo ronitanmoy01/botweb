@@ -29,6 +29,11 @@ def client():
 
 
 @pytest.fixture
+def admin_user():
+    return _seed_user("rl-admin@example.com", "Admin", Role.SUPER_ADMIN)
+
+
+@pytest.fixture
 def limits_on():
     """Enable the limiter and clear storage around one test."""
     limiter.enabled = True
@@ -343,3 +348,117 @@ def test_trusted_proxy_with_blank_forwarded_header_falls_back_to_peer(monkeypatc
         session = {}
 
     assert ratelimit.client_ip(_Req()) == "10.0.0.5"
+
+
+# -- admin-editable limits -----------------------------------------------------
+
+
+def test_admin_settings_page_lists_every_policy(client, admin_user):
+    from app.core import ratelimit
+
+    _login(client, admin_user.email)
+    page = client.get("/admin-panel/settings/")
+    assert page.status_code == 200
+    for _heading, entries in ratelimit.POLICY_GROUPS:
+        for scope, _label in entries:
+            assert f'name="rl_{scope}"' in page.text, scope
+    assert 'name="rate_limit_default"' in page.text
+
+
+def test_admin_can_change_a_limit_live(client, admin_user, limits_on):
+    from app.core import ratelimit
+
+    _login(client, admin_user.email)
+    token = _csrf(client.get("/admin-panel/settings/").text)
+    # Sign-in allows 5/minute per IP; raise it to 8/minute.
+    response = client.post(
+        "/admin-panel/settings/save/",
+        data={"rl_login": "8/minute", "rate_limit_default": "120/minute", "csrf_token": token},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+
+    async def stored() -> str | None:
+        from sqlalchemy import select
+
+        from app.core.database import SessionLocal
+        from app.models.site_settings import SiteSetting
+
+        async with SessionLocal() as session:
+            return await session.scalar(
+                select(SiteSetting.value).where(SiteSetting.key == "rate_limit:login")
+            )
+
+    assert asyncio.run(stored()) == "8/minute"
+
+    # The new budget is live in this process without a restart.
+    limiter.reset()
+    for i in range(8):
+        assert _post_login(client, f"rl-panel-{i}@example.com") != 429
+    assert _post_login(client, "rl-panel-last@example.com") == 429
+
+
+def test_invalid_rate_limit_value_is_not_saved(client, admin_user, limits_on):
+    from app.core import ratelimit
+
+    _login(client, admin_user.email)
+    token = _csrf(client.get("/admin-panel/settings/").text)
+    before = ratelimit.policy_value("login")
+    response = client.post(
+        "/admin-panel/settings/save/",
+        data={"rl_login": "not a limit", "csrf_token": token},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert ratelimit.policy_value("login") == before
+    page = client.get("/admin-panel/settings/")
+    assert "Ignored invalid rate limit" in page.text
+
+
+def test_stored_rate_limit_applies_on_startup(client, admin_user, limits_on):
+    """A saved override hydrates the limiter, so a restart keeps the edited budget."""
+    import asyncio
+
+    from app.core import ratelimit
+    from app.core.config import get_settings
+    from app.core.database import SessionLocal
+    from app.services import site_settings
+
+    async def seed() -> None:
+        async with SessionLocal() as session:
+            await site_settings.set_value(session, "rate_limit:message_send", "7/minute")
+            await site_settings.set_value(session, "rate_limit_default", "90/minute")
+            await site_settings.apply_stored(session, get_settings())
+            await session.commit()
+
+    asyncio.run(seed())
+    assert ratelimit.policy_value("message_send") == "7/minute"
+    assert ratelimit.default_limit() == "90/minute"
+
+
+def test_429_message_states_the_wait(client, limits_on):
+    """Every 429 says how long to wait, replacing the vague 'Try again later.'"""
+    for i in range(6):
+        _post_login(client, f"rl-wait-{i}@example.com")
+    response = client.post("/login/", data={"email": "rl-wait-last@example.com"})
+    assert response.status_code == 429
+    error = response.json()["error"]
+    assert "Too many sign-in attempts." in error
+    assert "later" not in error.lower()
+    assert re.search(r"Try again in \d+ (second|minute|hour|day)s?\.", error), error
+    assert "Retry-After" in response.headers
+
+
+def test_wait_phrase_units():
+    from app.core.ratelimit import _wait_phrase
+
+    assert _wait_phrase(0) == "0 seconds"
+    assert _wait_phrase(1) == "1 second"
+    assert _wait_phrase(59) == "59 seconds"
+    assert _wait_phrase(60) == "1 minute"
+    assert _wait_phrase(121) == "3 minutes"
+    assert _wait_phrase(3600) == "1 hour"
+    assert _wait_phrase(7200) == "2 hours"
+    assert _wait_phrase(86400) == "1 day"
+    assert _wait_phrase(172800) == "2 days"
+

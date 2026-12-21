@@ -422,7 +422,7 @@ Simple, one-line message. No illustrations.
 </section>
 ```
 
-**429:** `app/templates/errors/429.html` follows the same shape, with `{{ message }}` supplied by the rate limiter (a generic "too many requests" line, or the endpoint's own `error_message`).
+**429:** `app/templates/errors/429.html` follows the same shape, with `{{ message }}` supplied by the rate limiter (a generic "too many requests" line, or the endpoint's own `error_message`) — the message ends with the concrete wait, e.g. "Try again in 53 seconds.", so a blocked visitor knows when to retry.
 
 ## CSS Architecture
 

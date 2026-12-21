@@ -1,6 +1,6 @@
 # MovieHub — Product Requirements
 
-**Status:** Implemented — all planned phases complete, 295 tests passing  
+**Status:** Implemented — all planned phases complete, 301 tests passing  
 **Last updated:** December 2026
 
 ## Overview
@@ -81,7 +81,7 @@ Existing streaming platforms lack:
 
 ### 8. Security & Compliance
 - **CSRF protection**: every POST form
-- **Rate limiting**: per-route limits via slowapi — sign-in `5/min;20/hr` per IP and per account, registration `3/hr` per IP, password reset `3/hr` (request) / `5/hr` (submit) per IP and account, sending messages `30/min;300/hr` per user, general default `120/min` per user or IP. Proxies are trusted only when listed in `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`; 429 responses carry `Retry-After` and a friendly HTML page or JSON body
+- **Rate limiting**: per-route limits via slowapi — sign-in `5/min;20/hr` per IP and per account, registration `3/hr` per IP, password reset `3/hr` (request) / `5/hr` (submit) per IP and account, sending messages `30/min;300/hr` per user, general default `120/min` per user or IP. Proxies are trusted only when listed in `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`; 429 responses carry `Retry-After` and a friendly HTML page or JSON body. Every policy and the general default are editable from the admin settings panel (persisted in `site_settings` as `rate_limit:<scope>` / `rate_limit_default`) and apply live, and 429 messages state the real wait ("Try again in 53 seconds.")
 - **Login lockout**: 5 failures → 15-minute lockout (email-based)
 - **Password hashing**: Argon2id
 - **Session security**: HttpOnly, SameSite=Lax, HTTPS-only in production
@@ -131,7 +131,7 @@ Existing streaming platforms lack:
 - **Environment**: 12-factor config via `MOVIEHUB_*` env vars
 - **Secret key**: startup fails in production if still using dev placeholder
 - **Email**: optional (site works without SMTP configured)
-- **Rate limiting**: slowapi over `limits`; storage defaults to process-local `memory://` (set `MOVIEHUB_RATE_LIMIT_STORAGE_URI` to Redis for multiple workers)
+- **Rate limiting**: slowapi over `limits`; storage defaults to process-local `memory://` (set `MOVIEHUB_RATE_LIMIT_STORAGE_URI` to Redis for multiple workers). Endpoint budgets and the general default are configurable at runtime from the admin settings panel (stored in `site_settings`; no restart)
 - **IMDb scraper**: sync, wrapped in `asyncio.to_thread`, failure falls back to manual fields
 
 ## Success Metrics

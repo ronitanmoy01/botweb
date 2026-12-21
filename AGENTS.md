@@ -14,7 +14,7 @@ PostgreSQL in production, SQLite for development and tests.
 
 - **Version:** `0.0.1` (`app/version.py`)
 - **Migration head:** `e2d4c8f7a1b3e5d9` (21 revisions)
-- **Tests:** 295 in 25 files (`uv run pytest -q`)
+- **Tests:** 301 in 25 files (`uv run pytest -q`)
 - **Python:** 3.12+, dependencies managed with `uv`
 
 ## Quick start
@@ -71,7 +71,7 @@ app/
   migrations/             Alembic env.py and 21 revisions under versions/
   templates/              79 HTML + 6 TXT Jinja2 templates
   static/                 css/app.css, js/chat.js, images/imdb-link.png
-tests/                    295 tests in 25 test_*.py files (+ conftest.py, _probe_social_routes.py)
+tests/                    301 tests in 25 test_*.py files (+ conftest.py, _probe_social_routes.py)
 docs/                     PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
                           IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ```
@@ -155,6 +155,12 @@ Configuration is `MOVIEHUB_*` environment variables through pydantic-settings
 - `site_settings.apply_live()` runs after a panel save; the mapping in `_LIVE`
   covers site name, base URL, minimum password length, points values,
   invitation expiry, mail enablement, and SMTP fields.
+- Rate limits are panel-editable: per-scope budgets (`rate_limit:<scope>`) and
+  the general default (`rate_limit_default`) are stored in `site_settings`,
+  applied through `apply_live()`, and hydrated at startup via `apply_stored()`.
+  The decorator value is the default; see `app/core/ratelimit.py`
+  (`set_policies`, `set_default_limit`, `reset_policies`) and the
+  "Rate limiting" card on the settings page.
 - Registration mode and the verification requirement are stored in the table
   and read where needed (the register page and the application-approval flow).
 - A blank SMTP password in the panel keeps the existing secret.
@@ -197,9 +203,12 @@ seconds. Details in `docs/ARCHITECTURE.md`.
   limiter. Key on the session user id for authenticated actions, client IP for
   anonymous. `X-Forwarded-For` / `X-Real-IP` are trusted only when the socket
   peer is listed in `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`. 429s render
-  `errors/429.html` for browsers and JSON for `/api/`, with `Retry-After`.
-  `/api/events/stream`, `/healthz`, and static files are exempt. Tests run with
-  the limiter off; `tests/test_rate_limit.py` turns it on and resets storage.
+  `errors/429.html` for browsers and JSON for `/api/`, with `Retry-After` and a
+  concrete wait ("Try again in 53 seconds."). `/api/events/stream`, `/healthz`,
+  and static files are exempt. Limits and defaults are editable in the admin
+  panel (persisted in `site_settings`); each decorator's value is only the
+  default. Tests run with the limiter off; `tests/test_rate_limit.py` turns it
+  on and resets storage and policies.
 - **Secrets:** never commit `.env`. The app refuses to start with the dev secret
   outside the `test` environment.
 - **Templates:** Jinja autoescape stays on; never mark user input safe.
@@ -212,7 +221,7 @@ Integration-first: tests hit real routes with `TestClient` against a temporary
 SQLite database. Only external services (the IMDb scraper) are stubbed.
 
 ```bash
-uv run pytest -q                      # 295 tests
+uv run pytest -q                      # 301 tests
 uv run pytest tests/test_social_*.py -q
 uv run pytest tests/test_sse_events.py -q
 uv run pytest tests/test_rate_limit.py -q
@@ -271,11 +280,13 @@ context automatically.
   retry/interval, `MOVIEHUB_RESEND_VERIFICATION_COOLDOWN_SECONDS`, Turnstile
   keys, `MOVIEHUB_RATE_LIMIT_*`.
 - **Panel-editable:** site name, base URL, registration mode, verification,
-  minimum password length, all points values, invitation expiry, and SMTP
+  minimum password length, all points values, invitation expiry, all rate
+  limits (per-route budgets + general default), and SMTP
   settings.
 - **Env-only:** environment, secret key, database URL, timezone, password max
   length, SMTP TLS/timeout, token lifetimes, email retry/interval, Turnstile
-  values, and all rate-limit values.
+  values, and the rate-limit infra values (`MOVIEHUB_RATE_LIMIT_ENABLED`,
+  `STORAGE_URI`, `TRUSTED_PROXIES`, `STRATEGY`, plus first-boot `DEFAULT`).
 
 `.env.example` documents every current setting.
 

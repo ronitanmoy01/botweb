@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import ratelimit
 from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.templating import templates
@@ -43,6 +44,14 @@ async def site_settings_page(
         # An unset key shows the live default so the form is never blank.
         return overrides.get(key) or str(default)
 
+    # Every rate-limit policy, grouped for the form. Each input is named
+    # "rl_<scope>" and shows the stored value or the decorator's default.
+    rate_limit_groups = [
+        (heading, [(scope, label, overrides.get(f"{site_settings.RATE_LIMIT_PREFIX}{scope}") or ratelimit.policy_value(scope))
+                   for scope, label in entries])
+        for heading, entries in ratelimit.POLICY_GROUPS
+    ]
+
     return templates.TemplateResponse(
         request,
         "admin/settings.html",
@@ -73,6 +82,10 @@ async def site_settings_page(
             "mail_from_address": stored(site_settings.MAIL_FROM_ADDRESS, d.mail_from_address),
             "mail_from_name": stored(site_settings.MAIL_FROM_NAME, d.mail_from_name),
             "support_email": stored(site_settings.SUPPORT_EMAIL, d.support_email),
+            # Rate limiting
+            "rate_limit_default": overrides.get(site_settings.RATE_LIMIT_DEFAULT, ratelimit.default_limit()),
+            "rate_limit_enabled": d.rate_limit_enabled,
+            "rate_limit_groups": rate_limit_groups,
             "email_configured": d.email_configured,
             "smtp_password_set": bool(overrides.get(site_settings.SMTP_PASSWORD) or d.smtp_password),
             "queued": queued or 0,
@@ -146,17 +159,47 @@ async def save_settings(
     if smtp_password.strip():
         await ss.set_value(session, ss.SMTP_PASSWORD, smtp_password.strip())
 
+    # Rate limits: one dynamic field per policy ("rl_<scope>") plus the fallback
+    # limit. Missing fields are left alone so a partial post never wipes a policy.
+    form = await request.form()
+    invalid: list[str] = []
+    defaults = ratelimit.policy_defaults()
+    rl_writes: dict[str, str] = {}
+    for _heading, entries in ratelimit.POLICY_GROUPS:
+        for scope, label in entries:
+            raw = form.get(f"rl_{scope}")
+            if raw is None:
+                continue
+            value = str(raw).strip() or defaults.get(scope, "")
+            if not ratelimit.is_valid(value):
+                invalid.append(label)
+                continue
+            rl_writes[f"{ss.RATE_LIMIT_PREFIX}{scope}"] = value
+    rl_default = form.get("rate_limit_default")
+    if rl_default is not None:
+        value = str(rl_default).strip()
+        if value == "" or ratelimit.is_valid(value):
+            rl_writes[ss.RATE_LIMIT_DEFAULT] = value
+        else:
+            invalid.append("General default limit")
+    for key, value in rl_writes.items():
+        await ss.set_value(session, key, value)
+
     await session.commit()
 
     # Make the change live in this process too (DB carries it across restarts/workers).
     ss.apply_live({k: v for k, v in writes.items()}, get_settings())
+    ss.apply_live(rl_writes, get_settings())
     if smtp_password.strip():
         get_settings().smtp_password = smtp_password.strip()
     # The site name is a template global read once at import; refresh it so a
     # rename shows on the next page instead of after a restart.
     templates.env.globals["site_name"] = get_settings().site_name
     # A changed base URL must reach the email templates, which read it per send.
-    request.session["flash_message"] = "Settings saved."
+    request.session["flash_message"] = (
+        f"Settings saved. Ignored invalid rate limit value(s): {', '.join(invalid)}."
+        if invalid else "Settings saved."
+    )
     return RedirectResponse(_URL, status_code=303)
 
 

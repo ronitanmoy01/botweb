@@ -2,7 +2,7 @@
 
 A movie and TV series discovery platform with community-contributed watch links, moderation, and a points-based reputation system.
 
-FastAPI · SQLAlchemy 2 (async) · Jinja2 · HTMX · Tailwind · PostgreSQL · slowapi | **295 tests passing**
+FastAPI · SQLAlchemy 2 (async) · Jinja2 · HTMX · Tailwind · PostgreSQL · slowapi | **301 tests passing**
 
 ---
 
@@ -51,11 +51,11 @@ Open <http://localhost:8000> and sign in with the admin account you just created
 Everything is `MOVIEHUB_*` and documented inline in `.env.example`. Two things to know:
 
 1. **`.env` seeds the first boot.** Values saved from `/admin-panel/settings/` live in the `site_settings` table and win over `.env` from then on. Change those in the panel, not the file.
-2. **Some values need a restart.** `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, `ENVIRONMENT`, token lifetimes, the email worker's retry/interval, and all `MOVIEHUB_RATE_LIMIT_*` values are env-only — the panel does not manage them.
+2. **Some values still need a restart.** `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, `ENVIRONMENT`, token lifetimes, the email worker's retry/interval, `MOVIEHUB_RATE_LIMIT_ENABLED`, `MOVIEHUB_RATE_LIMIT_STORAGE_URI`, `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`, and `MOVIEHUB_RATE_LIMIT_STRATEGY` are env-only — the panel does not manage them.
 
-The settings panel covers: site name, base URL, registration mode, email verification, minimum password length, all points values, and SMTP (host, port, username, password, SSL toggle, from-address, from-name, support email) with a test-send button.
+The settings panel covers: site name, base URL, registration mode, email verification, minimum password length, all points values, all rate limits (per-route budgets and the general default, editable live without a restart), and SMTP (host, port, username, password, SSL toggle, from-address, from-name, support email) with a test-send button.
 
-Rate limiting is env-only: `MOVIEHUB_RATE_LIMIT_ENABLED`, `MOVIEHUB_RATE_LIMIT_DEFAULT`, `MOVIEHUB_RATE_LIMIT_STORAGE_URI`, `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`, and `MOVIEHUB_RATE_LIMIT_STRATEGY` (defaults in `.env.example`; full explanation in [DEPLOYMENT.md](docs/DEPLOYMENT.md#rate-limiting)).
+Rate limiting is configured in the **admin settings panel** (`/admin-panel/settings/` → Rate limiting): every endpoint's budget and the general default, editable live. The env-only knobs are the master switch `MOVIEHUB_RATE_LIMIT_ENABLED`, the first-boot default `MOVIEHUB_RATE_LIMIT_DEFAULT`, the storage backend `MOVIEHUB_RATE_LIMIT_STORAGE_URI`, `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`, and `MOVIEHUB_RATE_LIMIT_STRATEGY` (defaults in `.env.example`; full explanation in [DEPLOYMENT.md](docs/DEPLOYMENT.md#rate-limiting)). Limits saved in the panel are stored in `site_settings` and survive restarts.
 
 Production notes:
 
@@ -81,7 +81,7 @@ Never `Base.metadata.create_all()` against a real database.
 **Tests**
 
 ```bash
-uv run pytest -q            # 295 tests, ~95s
+uv run pytest -q            # 301 tests, ~108s
 uv run pytest tests/test_vault.py -q
 uv run pytest tests/test_social_*.py -q   # social suite
 uv run pytest tests/test_rate_limit.py -q # rate limits (turns the limiter on)
@@ -117,7 +117,7 @@ app/                # importable package; owns templates, static, migrations, al
   templates/        79 HTML + 6 TXT Jinja2 templates
   static/           css/app.css, js/chat.js, images
   migrations/       21 Alembic revisions — head e2d4c8f7a1b3e5d9
-tests/              295 tests, 25 files
+tests/              301 tests, 25 files
 docs/               PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
                     IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ```

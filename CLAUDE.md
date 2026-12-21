@@ -2,7 +2,7 @@
 
 A community-driven movie and TV series discovery platform with content moderation, secure vault links, and a points-based reputation system. Built with FastAPI, Jinja2 SSR, and SQLAlchemy async.
 
-**Status:** Production-ready | **Version:** 0.0.1 | **Tests:** 295 passing (25 files) | **Migration head:** `e2d4c8f7a1b3e5d9` (21 revisions)
+**Status:** Production-ready | **Version:** 0.0.1 | **Tests:** 301 passing (25 files) | **Migration head:** `e2d4c8f7a1b3e5d9` (21 revisions)
 
 This file mirrors `AGENTS.md` for Claude-based tooling. Keep both in sync.
 
@@ -41,9 +41,9 @@ Visit `http://localhost:8000` and log in with your super admin credentials.
 | **Database** | PostgreSQL (prod), SQLite (dev/test) | SQLAlchemy 2.x with async sessions |
 | **Frontend** | Jinja2 SSR, HTMX, Tailwind CSS CDN | No build step, no Node |
 | **Auth** | Argon2id, session-based | 14-day expiry, CSRF on every POST, login lockout after 5 failures |
-| **Rate limiting** | slowapi (+ `limits`) | One central `Limiter` in `app/core/ratelimit.py`; per-route policies on decorators, default `120/min` |
+| **Rate limiting** | slowapi (+ `limits`) | One central `Limiter` in `app/core/ratelimit.py`; per-route policies on decorators (default `120/min`); every policy + the default editable live from the admin settings panel |
 | **Email** | aiosmtplib + background worker | Retry with backoff, DB-backed outbox |
-| **Testing** | pytest, integration-first | 295 tests (~95s), temp SQLite per test |
+| **Testing** | pytest, integration-first | 301 tests (~108s), temp SQLite per test |
 
 **Key architectural choices:**
 - **Async everywhere:** No sync DB calls, no thread pools
@@ -79,7 +79,7 @@ botweb/
 │   ├── migrations/        Alembic env.py + 21 revisions (head e2d4c8f7a1b3e5d9)
 │   ├── templates/         79 HTML + 6 TXT Jinja2 templates
 │   └── static/            css/app.css, js/chat.js, images/imdb-link.png
-├── tests/                 pytest (295 tests across 25 files + conftest.py, _probe_social_routes.py)
+├── tests/                 pytest (301 tests across 25 files + conftest.py, _probe_social_routes.py)
 ├── docs/                  PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM, IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, PROJECT_COMPLETE
 ├── .env.example           All MOVIEHUB_* env vars documented
 ├── AGENTS.md              Generic agent guide (mirrors this file)
@@ -183,6 +183,7 @@ Values saved in `/admin-panel/settings/` persist in `site_settings`, hydrate the
 - Site name and base URL
 - Minimum password length
 - Points per vault link, title approval, invite cost, verified referral, name change, invite expiry
+- All rate limits: every scoped policy (`rate_limit:<scope>` in `site_settings`) and the general default (`rate_limit_default`) — editable live at `/admin-panel/settings/` → Rate limiting, applied on the next request; the decorator value is only the fallback default
 - All SMTP values (host, port, username, password, use_ssl, from-address, from-name, support-email, mail-enabled)
 
 Registration mode and the verification requirement are stored in the table and read where needed (the register page and the application-approval flow).
@@ -193,6 +194,7 @@ Registration mode and the verification requirement are stored in the table and r
 - Token lifetimes (`PASSWORD_RESET_TOKEN_EXPIRE_MINUTES`, `EMAIL_VERIFICATION_TOKEN_EXPIRE_HOURS`)
 - Email delivery (`EMAIL_MAX_RETRIES`, `EMAIL_WORKER_INTERVAL_SECONDS`, `RESEND_VERIFICATION_COOLDOWN_SECONDS`)
 - All `TURNSTILE_*` values
+- Rate-limit infra: `MOVIEHUB_RATE_LIMIT_ENABLED`, `MOVIEHUB_RATE_LIMIT_STORAGE_URI`, `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`, `MOVIEHUB_RATE_LIMIT_STRATEGY` (`MOVIEHUB_RATE_LIMIT_DEFAULT` is the first-boot default only — the panel's `rate_limit_default` wins once saved)
 
 ---
 
@@ -220,7 +222,7 @@ Registration mode and the verification requirement are stored in the table and r
 - **Password rules:** Min length configurable (default 12), max 128, enforced by `password_problem()` in `app/core/security.py`
 - **Login lockout:** 5 failures → 15min lockout (tracked in-memory via `login_locked()`, per email)
 - **Bot protection:** Cloudflare Turnstile on login, register, forgot-password, and resend-verification. Verified server-side in `app/core/turnstile.py` against success, action, and hostname. Fails closed. Skipped when `MOVIEHUB_TURNSTILE_SECRET_KEY` is blank.
-- **Rate limiting:** slowapi, one `Limiter` in `app/core/ratelimit.py`. Policies are `@limit(...)` decorators on routes; never build a per-router limiter. Key on the session user id for authenticated actions, client IP for anonymous. `X-Forwarded-For` / `X-Real-IP` are trusted **only** when the socket peer is listed in `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`. 429s render `errors/429.html` for browsers and JSON for `/api/`, with `Retry-After`. `/api/events/stream`, `/healthz`, and static files are exempt. Tests run with the limiter off; `tests/test_rate_limit.py` turns it on and resets storage.
+- **Rate limiting:** slowapi, one `Limiter` in `app/core/ratelimit.py`. Policies are `@limit(...)` decorators on routes; never build a per-router limiter. Key on the session user id for authenticated actions, client IP for anonymous. Every scoped policy and the general default are editable from `/admin-panel/settings/` → Rate limiting (stored in `site_settings` as `rate_limit:<scope>` / `rate_limit_default`, applied live without a restart). `X-Forwarded-For` / `X-Real-IP` are trusted **only** when the socket peer is listed in `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`. 429s render `errors/429.html` for browsers and JSON for `/api/`, carry `Retry-After`, and the message ends with the real wait (e.g. "Try again in 53 seconds."). `/api/events/stream`, `/healthz`, and static files are exempt. Tests run with the limiter off; `tests/test_rate_limit.py` turns it on and resets storage and policies.
 - **Session security:** HttpOnly, SameSite=Lax, HTTPS-only in production, 14-day max age
 - **Secrets:** Never commit `.env`; use `MOVIEHUB_SECRET_KEY` from env (startup fails outside `test` if unchanged from dev placeholder). The Turnstile secret is server-only and goes in `.env`/deployment secrets, never in source.
 - **User input:** Always escaped in templates (Jinja autoescape on), validated in routes (Pydantic, SQLAlchemy filters)
@@ -231,7 +233,7 @@ Registration mode and the verification requirement are stored in the table and r
 - **Seed helpers:** `_seed_user()`, `_seed_movie()`, etc. in `tests/conftest.py`
 - **No internal mocks:** Only external services (IMDb scraper) are stubbed
 - **Regression tests:** Every bug fix gets a test that would have caught it
-- **Run before commit:** `uv run pytest -q` (295 tests in ~95s)
+- **Run before commit:** `uv run pytest -q` (301 tests in ~108s)
 - **Coverage:** No coverage gate configured; `pytest-cov` is not a project dependency
 
 ### Points System Rules
@@ -333,9 +335,9 @@ All settings use `MOVIEHUB_*` prefix. See `.env.example` for full list with inli
 - `MOVIEHUB_TURNSTILE_HOSTNAME` — exact hostname Cloudflare must report (e.g. `moviehub.of.to`); blank derives from `APP_BASE_URL`
 - `MOVIEHUB_RATE_LIMIT_ENABLED` (true) / `MOVIEHUB_RATE_LIMIT_DEFAULT` (120/minute) / `MOVIEHUB_RATE_LIMIT_STORAGE_URI` (memory://) / `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES` (blank) / `MOVIEHUB_RATE_LIMIT_STRATEGY` (fixed-window)
 
-**Panel-editable subset:** Site name, base URL, registration mode, verification, password length, all points values, SMTP config (except USE_TLS and TIMEOUT)
+**Panel-editable subset:** Site name, base URL, registration mode, verification, password length, all points values, all rate limits (per-scope + default, stored as `rate_limit:<scope>` / `rate_limit_default`), SMTP config (except USE_TLS and TIMEOUT)
 
-**Env-only (require restart, not in panel):** `ENVIRONMENT`, `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, password max length, `SMTP_USE_TLS`, `SMTP_TIMEOUT`, token lifetimes, email retry/interval, resend cooldown, all `TURNSTILE_*` values, all `RATE_LIMIT_*` values
+**Env-only (require restart, not in panel):** `ENVIRONMENT`, `SECRET_KEY`, `DATABASE_URL`, `TIMEZONE`, password max length, `SMTP_USE_TLS`, `SMTP_TIMEOUT`, token lifetimes, email retry/interval, resend cooldown, all `TURNSTILE_*` values, and rate-limit infra (`RATE_LIMIT_ENABLED`, `RATE_LIMIT_STORAGE_URI`, `RATE_LIMIT_TRUSTED_PROXIES`, `RATE_LIMIT_STRATEGY`; `RATE_LIMIT_DEFAULT` only seeds the first boot)
 
 ---
 

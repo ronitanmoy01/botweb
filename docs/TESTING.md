@@ -1,7 +1,7 @@
 # MovieHub — Testing
 
 **Last updated:** December 2026  
-**Test count:** 295 passing  
+**Test count:** 301 passing  
 **Coverage:** No gate configured (`pytest-cov` is not a project dependency)
 
 ## Test Strategy
@@ -10,7 +10,7 @@ MovieHub uses **integration-first testing**: hit real HTTP routes with FastAPI's
 
 **Why:**
 - Catches integration bugs (template rendering, session middleware, DB transactions)
-- Fast enough (295 tests in ~95s)
+- Fast enough (301 tests in ~108s)
 - No test doubles needed for repos/services (the stack is thin)
 - SQLite in a temp file, zero setup
 
@@ -38,7 +38,7 @@ tests/
   test_avatar.py                 # Avatar URL validation and rendering
   test_timezone.py               # local_dt filter, email timestamps
   test_security_fixes.py         # CSRF, login lockout, password validation
-  test_rate_limit.py             # slowapi: under/over limit, 429 shape, keys, proxy trust, exemptions (24 tests)
+  test_rate_limit.py             # slowapi: under/over limit, 429 shape, keys, proxy trust, exemptions, admin-editable limits (30 tests)
   test_header.py                 # Header rendering, navigation
   test_social_friends.py         # Send/accept/reject/cancel/remove, reciprocal, block
   test_social_messaging.py       # Conversation create, send, search, delete-for-me, privacy, idempotency
@@ -155,15 +155,17 @@ def _seed_user(email: str, role: Role) -> User:
 - SQL injection: parameterized queries (SQLAlchemy handles)
 - XSS: user input escaped in templates (Jinja autoescape)
 
-### Rate Limiting (test_rate_limit.py, 24 tests)
+### Rate Limiting (test_rate_limit.py, 30 tests)
 - **Budget:** requests under the limit succeed, the one past it returns `429`
 - **429 shape:** friendly JSON body, `Retry-After` header, `X-RateLimit-Limit`; endpoint `error_message` is used when set; browser `Accept: text/html` gets the rendered `errors/429.html`
 - **Identity:** per-account sign-in limit holds across different client IPs; key helpers return the expected `user:` / `ip:` / `account:` keys and empty keys without a form or session; anonymous traffic is not double-counted by stacked IP+user limits
 - **Isolation:** separate client IPs and separate users each get their own budget; anonymous and authenticated keys differ
 - **Proxies:** `X-Forwarded-For` / `X-Real-IP` are ignored from untrusted peers and honored from a configured trusted proxy; blank forwarded header falls back to the peer; a missing client address does not crash
-- **Switch:** `limiter.enabled = False` lets every request through
+- **Switch:** `limiter.enabled = False` lets every request through; `conftest.py` calls `limiter.reset()` **and** `reset_policies()` per test, so a limit edited by one test never leaks into the next
 - **Exemptions:** `/api/events/stream` and `/healthz` are never limited; static files are not limited
 - **Default limit:** an undecorated route (`/help/`) gets 120/min, then 429
+- **Editable policies:** the settings page renders an input (`rl_<scope>`) for every registered policy and one `rate_limit_default`; saving a value stores `rate_limit:<scope>` and changes the live budget without a restart (sign-in raised to 8/min, 9th request → 429); an unparseable value is rejected with a flash message and the previous value kept; stored overrides hydrate the limiter through `apply_stored()` so a restart keeps them
+- **429 wait text:** every limit message ends with the real wait ("Try again in 53 seconds.") instead of "Try again later."; `_wait_phrase` covers seconds/minutes/hours/days
 - **No regressions:** existing auth still works with limits on
 
 The suite sets `MOVIEHUB_RATE_LIMIT_ENABLED=false` in `conftest.py`; these tests turn the limiter on and call `limiter.reset()` before each test so windows are isolated.
@@ -198,7 +200,7 @@ The suite sets `MOVIEHUB_RATE_LIMIT_ENABLED=false` in `conftest.py`; these tests
 
 **Full suite:**
 ```bash
-uv run pytest -q  # 295 tests, ~95s
+uv run pytest -q  # 301 tests, ~108s
 ```
 
 **Social + SSE tests only:**
@@ -400,7 +402,7 @@ uv run pytest tests/ -q || exit 1
 2. **Real DB:** SQLite temp file, no in-memory mocks
 3. **No internal mocks:** Only external services (IMDb) stubbed
 4. **Regression-proof:** Every bug fix gets a test
-5. **Fast:** 295 tests in ~95s (acceptable for pre-commit)
+5. **Fast:** 301 tests in ~108s (acceptable for pre-commit)
 6. **Readable:** Test names describe behavior (`test_member_upload_creates_draft_title_and_pending_links`)
 7. **Idempotency matters:** Social services use idempotency keys; tests guard them (`test_duplicate_send_is_idempotent`)
 8. **Datetime convention enforced:** Naive UTC in DB; tests would 500 on an aware value

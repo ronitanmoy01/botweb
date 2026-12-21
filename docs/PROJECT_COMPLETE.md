@@ -2,7 +2,7 @@
 
 **Status:** All planned phases implemented  
 **Last updated:** December 2026  
-**Tests:** 295 passing (0 failures)  
+**Tests:** 301 passing (0 failures)  
 **Migration head:** `e2d4c8f7a1b3e5d9` (21 migrations)
 
 ## What Was Built
@@ -112,7 +112,7 @@ Values persist in the `site_settings` table, hydrate the live config at startup,
 | HTML templates | 79 (+ 6 TXT email twins) |
 | Database tables | 46 |
 | Migrations | 21 (head `e2d4c8f7a1b3e5d9`) |
-| Tests | 295 (all passing, 25 files, ~95s) |
+| Tests | 301 (all passing, 25 files, ~108s) |
 | Coverage | No gate configured (`pytest-cov` not a dependency) |
 | Lines of code (app + tests) | ~16,800 |
 
@@ -138,7 +138,7 @@ botweb/
 │   ├── migrations/          21 Alembic revisions
 │   ├── templates/           79 HTML + 6 TXT
 │   └── static/              css/app.css, js/chat.js, images/imdb-link.png
-├── tests/                   295 tests across 25 files
+├── tests/                   301 tests across 25 files
 ├── docs/                    PRD, ARCHITECTURE, DATABASE_SCHEMA, DESIGN_SYSTEM,
 │                            IMPLEMENTATION_PLAN, TESTING, DEPLOYMENT, this file
 ├── AGENTS.md
@@ -222,4 +222,4 @@ These were considered and left out; none are needed for the site to function:
 
 All planned phases are implemented and tested. The application is deployable — the only blockers are owner decisions (content rights, hosting), not missing functionality.
 
-295 tests pass. Migrations are at head. Settings work end to end.
+301 tests pass. Migrations are at head. Settings work end to end.

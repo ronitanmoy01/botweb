@@ -2,7 +2,7 @@
 
 **Last updated:** December 2026  
 **Migration head:** `e2d4c8f7a1b3e5d9`  
-**Tests:** 295 passing
+**Tests:** 301 passing
 
 ## Before anything else
 
@@ -244,13 +244,13 @@ Routes are rate-limited with `slowapi` (one central `Limiter` in `app/core/ratel
 
 - **Identity:** authenticated actions key on the session user id; anonymous traffic keys on the client IP. Sensitive policies stack two limits — sign-in is `5/minute;20/hour` per IP *and* per submitted account; search is `60/minute` per IP *and* per signed-in user. The user/account half is exempt (`exempt_when=anonymous` / `no_account`) when the request has no identity to key on, so anonymous traffic is counted once per IP, not twice.
 - **Proxies:** forwarded headers are read only when the socket peer is in `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`, so a client cannot spoof a new identity to dodge a per-IP limit. Set that variable to your Northflank/nginx load-balancer address(es) so limits track the real client. `X-Forwarded-For` uses its left-most entry; `X-Real-IP` is the fallback.
-- **429 responses:** browsers get the rendered `errors/429.html` page, API/JSON clients get `{"error": "<message>"}`; both carry `Retry-After` (seconds) and `X-RateLimit-*` headers. Nothing internal is exposed.
+- **429 responses:** browsers get the rendered `errors/429.html` page, API/JSON clients get `{"error": "<message>"}`; both carry `Retry-After` (seconds) and `X-RateLimit-*` headers. The message ends with the actual wait — "Too many sign-in attempts. Try again in 53 seconds." — computed from the failing bucket's reset time, so a visitor knows whether to retry now or come back later. Nothing internal is exposed.
 - **SSE and probes:** `/api/events/stream` is exempt so long-lived streams and heartbeats are never counted, and `/healthz` is exempt so the load balancer's uptime probe cannot be throttled. Static files are not limited.
 - **Tests:** the suite sets `MOVIEHUB_RATE_LIMIT_ENABLED=false`; `tests/test_rate_limit.py` turns it on per test and resets storage.
 
 **Default endpoint limits:** sign-in `5/min;20/hr` (IP + account), registration `3/hr` (IP), password-reset request `3/hr` (IP + account), password-reset submit `5/hr` (IP + account), email verification `5/hr` (IP + user), resend verification `3/hr` (user), logout `5/min`, profile name `10/hr`, avatar `5/hr`, privacy settings `20/hr`, invite create `10/hr`, invite revoke `20/hr`, contribution submit `10/hr`, suggest link `20/hr`, send message `30/min;300/hr`, message search `30/min`, reactions `60/min`, edit/delete/mute message `20-30/min`, message read/typing/presence/sync `120/min`, friend send/remove/block/unblock/reject/cancel `30/hr`, friend accept `20/hr`, favorite/watchlist toggle `30/min`, comments `15/min;100/hr`, comment edit/delete `20/min`, reviews `10/hr`, rating delete `20/min`, reports `10/hr`, notifications `60-120/min`, search `60/min` (IP + user), title detail `120/min` (IP), public profile `120/min` (IP), general default `120/min` (IP or user — covers admin-panel mutations and undecorated GETs).
 
-**Customizing a limit:** change the value in the route's decorator, e.g. `@limit("5/minute;20/hour", key_func=per_ip, scope="login")` in `app/routers/auth/accounts.py`. Routes without `scope` get independent per-endpoint buckets; routes sharing a `scope` share one budget (the HTML and JSON send-message routes both use `message_send`). Leave a route undecorated to inherit `RATE_LIMIT_DEFAULT`.
+**Customizing a limit:** every endpoint budget and the general default are editable at **Admin panel → System settings → Rate limiting** (`/admin-panel/settings/`), grouped by area. Values use slowapi syntax (`5/minute`, `30/minute;300/hour`, `10/hour`); an unparseable value is rejected with a flash message and the stored value kept. Saved values persist in `site_settings` (`rate_limit:<scope>`, `rate_limit_default`) and apply on the next request — no restart, no redeploy. Changing the decorator in source is only needed to change the *default* a fresh database starts from; e.g. `@limit("5/minute;20/hour", key_func=per_ip, scope="login")` in `app/routers/auth/accounts.py`. Routes without `scope` get independent per-endpoint buckets; routes sharing a `scope` share one budget (the HTML and JSON send-message routes both use `message_send`). Leave a route undecorated to inherit `RATE_LIMIT_DEFAULT`.
 
 **Policy rows with no matching route:** the app has no separate "accept invitation" route (accepting an invitation *is* the registration form, covered by `3/hr` per IP, which is stricter than 20/hr), no standalone "change password" route (password changes go through reset-password, `5/hr` per IP and account), and no contact form. If one of those is added later, decorate it with the matching limit.
 

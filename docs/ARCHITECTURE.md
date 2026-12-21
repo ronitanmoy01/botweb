@@ -11,7 +11,7 @@
 - aiosmtplib for async SMTP, background email worker
 - curl-cffi for IMDb scraping (sync, wrapped in `asyncio.to_thread`)
 - slowapi (over `limits`) for per-route rate limiting
-- pytest with FastAPI `TestClient` (httpx transport), 295 tests (26 SSE + 26 social + 24 rate-limit)
+- pytest with FastAPI `TestClient` (httpx transport), 301 tests (26 SSE + 26 social + 30 rate-limit)
 - Dependency management: uv
 
 No Node, React, Django, or separate frontend build.
@@ -136,7 +136,7 @@ app/
     js/chat.js                EventSource + fetch client
     images/imdb-link.png
   migrations/                 Alembic (async env, metadata = Base.metadata), 21 revisions
-tests/                        conftest.py (temp DB, isolation), 25 test_*.py files (295 tests, 26 SSE, 24 rate-limit), _probe_social_routes.py
+tests/                        conftest.py (temp DB, isolation), 25 test_*.py files (301 tests, 26 SSE, 30 rate-limit), _probe_social_routes.py
 docs/                         This file, PRD.md, DATABASE_SCHEMA.md, DESIGN_SYSTEM.md, IMPLEMENTATION_PLAN.md, TESTING.md, DEPLOYMENT.md, PROJECT_COMPLETE.md
 ```
 
@@ -226,9 +226,11 @@ Per-route limits use `slowapi` over the `limits` library. One `Limiter` is const
 
 `client_ip()` returns the socket peer unless it is listed in `MOVIEHUB_RATE_LIMIT_TRUSTED_PROXIES`; only then is the left-most `X-Forwarded-For` entry (or `X-Real-IP`) used. A missing client address yields `"unknown"`. `exempt_when=no_account` / `anonymous` prevents stacked limits from double-counting requests that have no identity to key on.
 
-**429 response:** `rate_limit_exceeded()` renders `errors/429.html` when the client accepts `text/html` on a non-`/api/` path, otherwise `JSONResponse({"error": "<message>"})`. It reuses slowapi's header injection for `X-RateLimit-Limit/Remaining/Reset` and `Retry-After` (delta-seconds). The message is the endpoint's `error_message` or a generic one; no internal detail is exposed.
+**429 response:** `rate_limit_exceeded()` renders `errors/429.html` when the client accepts `text/html` on a non-`/api/` path, otherwise `JSONResponse({"error": "<message>"})`. It reuses slowapi's header injection for `X-RateLimit-Limit/Remaining/Reset` and `Retry-After` (delta-seconds). The message is the endpoint's `error_message` or a generic one, with any vague "Try again later." stripped and the real wait appended — `_wait_seconds()` reads the failing bucket's reset from the storage backend and `_wait_phrase()` renders it as "53 seconds", "3 minutes", "2 hours" or "1 day" (falling back to "a moment"). No internal detail is exposed.
 
-**Exemptions:** `/api/events/stream` (long-lived SSE stream), `/healthz` (uptime probe), and static files. Tests set `MOVIEHUB_RATE_LIMIT_ENABLED=false`; `tests/test_rate_limit.py` re-enables the limiter and calls `limiter.reset()` per test.
+**Editable policies:** every scoped limit registers itself in `_POLICY_DEFAULTS` (the decorator value is the default), and `POLICY_GROUPS` maps the 52 scopes to the labels the settings page shows. `set_policies()` / `set_default_limit()` store the live values and rebuild `limiter._route_limits` / `limiter._default_limits` in place — slowapi parses a limit string once at import, so this is what lets an edit take effect on the next request. The declared `Limit` objects are snapshotted on the first rebuild so `reset_policies()` (tests) and a cleared override always fall back to the decorator value. `site_settings.apply_live()` reads `rate_limit:<scope>` and `rate_limit_default` rows and applies them, so the panel save and the startup hydration take the same path.
+
+**Exemptions:** `/api/events/stream` (long-lived SSE stream), `/healthz` (uptime probe), and static files. Tests set `MOVIEHUB_RATE_LIMIT_ENABLED=false`; `tests/test_rate_limit.py` re-enables the limiter and calls `limiter.reset()` + `reset_policies()` per test.
 
 **Default endpoint limits** and the storage/worker caveat are documented in [`DEPLOYMENT.md`](DEPLOYMENT.md#rate-limiting). The full per-route table lives on the decorators.
 
@@ -456,7 +458,7 @@ Users set profile pictures with public HTTPS image URLs. MovieHub stores **only 
 - **DB isolation:** Each test gets a temp SQLite file, schema created via `Base.metadata.create_all()`, cleaned up after
 - **Test client:** FastAPI `TestClient` (httpx transport), `with TestClient(app) as client:`
 - **Factories:** Seed helpers in conftest (`_seed_user()`, `_seed_movie()`, etc.)
-- **Coverage:** 295 tests (26 SSE, 26 social, 24 rate-limit), no coverage gate configured (`pytest-cov` is not a project dependency)
+- **Coverage:** 301 tests (26 SSE, 26 social, 30 rate-limit), no coverage gate configured (`pytest-cov` is not a project dependency)
 - **Test categories:**
   - `test_foundation.py`, `test_foundation_fixes.py`: healthz, homepage, 404, regression fixes
   - `test_auth.py`, `test_password_reset.py`: login, register, logout, CSRF, password reset, email verification, settings save

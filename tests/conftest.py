@@ -88,5 +88,7 @@ def _isolate_state():
     asyncio.run(clear())
     security._login_failures.clear()
     from app.core.ratelimit import limiter
+    from app.core.ratelimit import reset_policies
     limiter.reset()
+    reset_policies()
     yield

@@ -1,7 +1,7 @@
 # MovieHub — Implementation Plan
 
 **Last updated:** December 2026  
-**Status:** Phases 1–12 complete (295 tests passing, 26 SSE)
+**Status:** Phases 1–12 complete (301 tests passing, 26 SSE)
 
 ## Overview
 
@@ -217,7 +217,7 @@ MovieHub was built incrementally in 12 phases, from empty repo to deployable pla
 
 ## Current State
 
-**Test suite:** 295 tests passing (26 social + 26 SSE + 24 rate-limit), ~95s  
+**Test suite:** 301 tests passing (26 social + 26 SSE + 30 rate-limit), ~108s  
 **Lines of code:** ~16,800 (app + tests)  
 **Migrations:** 21 (head `e2d4c8f7a1b3e5d9`)  
 **Templates:** 79 HTML + 6 TXT (public, auth, member, community, messaging, admin, errors, emails, macros, components)
@@ -315,6 +315,7 @@ MovieHub was built incrementally in 12 phases, from empty repo to deployable pla
 | Points ledger | Immutable audit trail, prevents drift | Balance column only (loses history) |
 | Idempotency keys | Retries can't double-credit | No retry, or manual reconciliation |
 | DB-persisted settings | Survives restarts, multi-worker consistency | Env-only (requires redeploy to change) |
+| Admin-editable rate limits | Every policy + default configurable live from the settings panel, no restart | Restart per tweak, or editing decorators |
 | curl-cffi for IMDb | Bypasses Cloudflare TLS fingerprinting | requests (blocked), httpx (blocked), Selenium (heavy) |
 | In-process email worker | No Celery/RQ dependency, simpler deploy | Celery + Redis (more robust, more infra) |
 
