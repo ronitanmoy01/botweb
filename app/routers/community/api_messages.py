@@ -60,7 +60,9 @@ async def _ctx(request: Request, session: AsyncSession):
     """Validate CSRF and return the user, or a JSONResponse to return instead."""
     body = await _body(request)
     check_csrf(request, str(body.get("csrf_token", "")))
-    user = await get_current_user(request, session)
+    # The app-level Depends(get_current_user) already loaded the user and its
+    # badge counts on this same session; re-running it repeated every query.
+    user = getattr(request.state, "current_user", None)
     if user is None:
         return None, body, _json({"ok": False, "error": "Sign in required."}, 401)
     return user, body, None
@@ -89,7 +91,7 @@ def _send_rate_limit(user_id: UUID) -> bool:
 async def send_message(request: Request, session: AsyncSession = Depends(get_session)):
     body = await _body(request)
     check_csrf(request, str(body.get("csrf_token", "")))
-    user = await get_current_user(request, session)
+    user = getattr(request.state, "current_user", None)
     if user is None:
         return _json({"ok": False, "error": "Sign in required."}, 401)
     if not _send_rate_limit(user.id):
@@ -109,6 +111,8 @@ async def send_message(request: Request, session: AsyncSession = Depends(get_ses
         return _json({"ok": False, "error": error}, 400)
 
     # Notify the sender too, so every tab can reconcile its own optimistic state.
+    # send_message already built this payload for the ack event; rebuild is one
+    # query for reactions only (reply_to/reactions are loaded on the instance).
     payload = await messaging.message_payload(session, message)
     return _json({"ok": True, "message": {**payload, "client_msg_id": client_msg_id}})
 

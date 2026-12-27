@@ -3,9 +3,22 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Table, Text, func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, lazyload, mapped_column, relationship
 
 from app.core.database import Base
+
+_TAXONOMY_RELATIONS = ("genres", "categories", "languages", "countries")
+
+
+def light_load(model: type) -> tuple:
+    """Query options for list pages: skip the taxonomy selectin loads.
+
+    The relationships are ``lazy="selectin"`` so detail pages get them in one
+    extra query, but every card template reads only title/slug/poster/rating/
+    year — loading genres, categories, languages and countries on a list page
+    cost four pointless queries per select. Pass as ``.options(*light_load(Movie))``.
+    """
+    return tuple(lazyload(getattr(model, name)) for name in _TAXONOMY_RELATIONS)
 
 
 class MovieStatus(StrEnum):

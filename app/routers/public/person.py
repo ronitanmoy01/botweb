@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_session
 from app.core.ratelimit import limit, per_ip
 from app.core.templating import templates
-from app.models.catalog import Movie, MovieStatus, Series
+from app.models.catalog import Movie, MovieStatus, Series, light_load
 from app.services.media import slugify
 
 router = APIRouter(include_in_schema=False)
@@ -42,12 +42,12 @@ async def person_detail(request: Request, slug: str, session: AsyncSession = Dep
     # hyphenated names ("Cho Yeo-jeong" -> cho-yeo-jeong) resolve exactly.
     movies = (
         await session.scalars(
-            select(Movie).where(Movie.status == MovieStatus.PUBLISHED).order_by(Movie.release_year.desc())
+            select(Movie).where(Movie.status == MovieStatus.PUBLISHED).order_by(Movie.release_year.desc()).options(*light_load(Movie))
         )
     ).all()
     series = (
         await session.scalars(
-            select(Series).where(Series.status == MovieStatus.PUBLISHED).order_by(Series.release_year.desc())
+            select(Series).where(Series.status == MovieStatus.PUBLISHED).order_by(Series.release_year.desc()).options(*light_load(Series))
         )
     ).all()
 

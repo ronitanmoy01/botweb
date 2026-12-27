@@ -1,13 +1,20 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
-from app.models.catalog import Movie, MovieStatus, Series
+from app.models.catalog import Movie, MovieStatus, Series, light_load
 
 router = APIRouter(include_in_schema=False)
+
+
+@router.get("/favicon.ico")
+async def favicon() -> Response:
+    """Browsers request /favicon.ico by default; point them at the real icon."""
+    return RedirectResponse("/static/images/favicon.svg", status_code=308)
 
 
 @router.get("/robots.txt")
@@ -31,8 +38,8 @@ async def robots(request: Request) -> Response:
 @router.get("/sitemap.xml")
 async def sitemap(request: Request, session: AsyncSession = Depends(get_session)) -> Response:
     base = str(request.base_url).rstrip("/")
-    movies = (await session.scalars(select(Movie).where(Movie.status == MovieStatus.PUBLISHED))).all()
-    series_list = (await session.scalars(select(Series).where(Series.status == MovieStatus.PUBLISHED))).all()
+    movies = (await session.scalars(select(Movie).where(Movie.status == MovieStatus.PUBLISHED).options(*light_load(Movie)))).all()
+    series_list = (await session.scalars(select(Series).where(Series.status == MovieStatus.PUBLISHED).options(*light_load(Series)))).all()
 
     def _url(loc: str, lastmod: datetime | None) -> str:
         mod = f"<lastmod>{lastmod.date().isoformat()}</lastmod>" if lastmod else ""

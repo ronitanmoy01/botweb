@@ -11,6 +11,11 @@ from app.models.user import User
 SESSION_USER_KEY = "user_id"
 CSRF_KEY = "csrf_token"
 
+# Paths whose responses never render the header. The badge counts are three
+# aggregate queries; the typing poll fires every 2s per open chat and the SSE
+# stream lives for hours, so paying for badges there was the typing lag.
+_BADGE_EXEMPT_PREFIXES = ("/api/", "/static/", "/healthz")
+
 
 def get_csrf_token(request: Request) -> str:
     if CSRF_KEY not in request.session:
@@ -30,7 +35,7 @@ async def get_current_user(request: Request, session: AsyncSession = Depends(get
     user = await session.get(User, uuid.UUID(raw_id))
     user = user if user and user.is_active else None
     request.state.current_user = user  # read by the template context processor
-    if user is not None:
+    if user is not None and not request.url.path.startswith(_BADGE_EXEMPT_PREFIXES):
         # Header badges. Cheap aggregate counts, one per badge.
         from sqlalchemy import func, or_, select
 

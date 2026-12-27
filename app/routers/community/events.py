@@ -14,6 +14,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 
+import anyio
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -77,14 +78,18 @@ async def _event_stream(user_id: uuid.UUID, last_event_id: int | None) -> AsyncI
     finally:
         dispatcher.unsubscribe(user_id, queue)
         # Last connection for this user: mark them offline so the directory is right.
+        # Shielding lets the DB cleanup finish when a client disconnect cancels the
+        # stream; otherwise asyncpg's terminate is cancelled and SQLAlchemy logs
+        # "Exception terminating connection".
         if not dispatcher.has_connection(user_id):
-            try:
-                async with SessionLocal() as session:
-                    await presence.set_online(session, user_id, False)
-                    partners = await presence.conversation_partners(session, user_id)
-                presence.broadcast_presence(user_id, False, partners)
-            except Exception:  # noqa: BLE001 - a failed offline write must not leak the session
-                logger.exception("Presence offline write failed for %s", user_id)
+            with anyio.CancelScope(shield=True):
+                try:
+                    async with SessionLocal() as session:
+                        await presence.set_online(session, user_id, False)
+                        partners = await presence.conversation_partners(session, user_id)
+                    presence.broadcast_presence(user_id, False, partners)
+                except Exception:  # noqa: BLE001 - a failed offline write must not leak the session
+                    logger.exception("Presence offline write failed for %s", user_id)
 
 
 @router.get("/api/events/stream")
@@ -111,6 +116,13 @@ async def event_stream(
         await presence.touch(session, user.id)
     except Exception:  # noqa: BLE001
         logger.exception("Presence touch failed for %s", user.id)
+    # Hand the pooled connection back BEFORE streaming. FastAPI keeps a request
+    # scoped yield dependency open until the response finishes, so without this
+    # every open tab held one connection for the life of its stream and starved
+    # the pool for every other request. The app-level get_current_user shares
+    # this same session, and close() is idempotent, so its teardown is unaffected.
+    # _event_stream opens its own short sessions.
+    await session.close()
 
     return StreamingResponse(
         _event_stream(user.id, last_event_id),

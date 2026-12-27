@@ -11,9 +11,9 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, inspect as sa_inspect, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, lazyload, selectinload
 
 from app.core.events import dispatcher, publish_event
 from app.models.friends import UserBlock, pair_key
@@ -88,19 +88,31 @@ async def other_participant(session: AsyncSession, conversation: Conversation, u
 
 
 async def message_payload(session: AsyncSession, message: Message) -> dict:
-    """Serialize a message for SSE/JSON, including its reply preview and reactions."""
+    """Serialize a message for SSE/JSON, including its reply preview and reactions.
+
+    `reply_to` and `reactions` are ``lazy="selectin"``, so a message loaded by a
+    query already has both. Only fall back to a query when the instance was just
+    inserted (no relationship loaded), which is the send path alone.
+    """
+    unloaded = sa_inspect(message).unloaded
     reply_preview = None
     if message.reply_to_message_id is not None:
-        target = await session.get(Message, message.reply_to_message_id)
+        if "reply_to" in unloaded:
+            target = await session.get(Message, message.reply_to_message_id)
+        else:
+            target = message.reply_to
         if target is not None:
             reply_preview = target.content[:80]
-    reactions = list(
-        (
-            await session.scalars(
-                select(MessageReaction).where(MessageReaction.message_id == message.id)
-            )
-        ).all()
-    )
+    if "reactions" in unloaded:
+        reactions = list(
+            (
+                await session.scalars(
+                    select(MessageReaction).where(MessageReaction.message_id == message.id)
+                )
+            ).all()
+        )
+    else:
+        reactions = message.reactions or []
     return {
         "message_id": str(message.id),
         "conversation_id": str(message.conversation_id),
@@ -292,19 +304,76 @@ async def conversation_unread(session: AsyncSession, conversation_id: uuid.UUID,
     return int(await session.scalar(stmt) or 0)
 
 
+async def _unread_by_conversation(session: AsyncSession, user_id: uuid.UUID) -> dict[uuid.UUID, int]:
+    """Per-conversation unread counts in one aggregate, for the inbox list."""
+    cursor = aliased(Message)
+    deleted = select(MessageDeletion.message_id).where(MessageDeletion.user_id == user_id).scalar_subquery()
+    stmt = (
+        select(Message.conversation_id, func.count(Message.id))
+        .select_from(ConversationMember)
+        .join(Message, Message.conversation_id == ConversationMember.conversation_id)
+        .outerjoin(cursor, cursor.id == ConversationMember.last_read_message_id)
+        .where(
+            ConversationMember.user_id == user_id,
+            Message.sender_id != user_id,
+            Message.id.not_in(deleted),
+            or_(cursor.created_at.is_(None), Message.created_at > cursor.created_at),
+        )
+        .group_by(Message.conversation_id)
+    )
+    return {row[0]: int(row[1] or 0) for row in (await session.execute(stmt)).all()}
+
+
+async def _last_message_by_conversation(
+    session: AsyncSession, conversation_ids: list[uuid.UUID], user_id: uuid.UUID
+) -> dict[uuid.UUID, Message]:
+    """Newest visible message per conversation, in one query (window function)."""
+    if not conversation_ids:
+        return {}
+    deleted = select(MessageDeletion.message_id).where(MessageDeletion.user_id == user_id).scalar_subquery()
+    ranked = (
+        select(
+            Message.id.label("message_id"),
+            func.row_number()
+            .over(partition_by=Message.conversation_id, order_by=[Message.created_at.desc(), Message.id.desc()])
+            .label("rn"),
+        )
+        .where(Message.conversation_id.in_(conversation_ids), Message.id.not_in(deleted))
+        .subquery()
+    )
+    stmt = (
+        select(Message)
+        .where(Message.id.in_(select(ranked.c.message_id).where(ranked.c.rn == 1)))
+        # The inbox shows only content + timestamp; skip the selectin loads.
+        .options(lazyload(Message.reply_to), lazyload(Message.reactions))
+    )
+    return {message.conversation_id: message for message in (await session.scalars(stmt)).all()}
+
+
+def unread_count_query(user_id: uuid.UUID):
+    """The header-badge aggregate as a selectable, so callers can batch it.
+
+    One aggregate query instead of a loop: this runs on every signed-in request.
+    """
+    cursor = aliased(Message)
+    deleted = select(MessageDeletion.message_id).where(MessageDeletion.user_id == user_id).scalar_subquery()
+    return (
+        select(func.count(Message.id))
+        .select_from(ConversationMember)
+        .join(Message, Message.conversation_id == ConversationMember.conversation_id)
+        .outerjoin(cursor, cursor.id == ConversationMember.last_read_message_id)
+        .where(
+            ConversationMember.user_id == user_id,
+            Message.sender_id != user_id,
+            Message.id.not_in(deleted),
+            or_(cursor.created_at.is_(None), Message.created_at > cursor.created_at),
+        )
+    )
+
+
 async def unread_count(session: AsyncSession, user_id: uuid.UUID) -> int:
     """Total unread messages across all the user's conversations."""
-    conversation_ids = list(
-        (
-            await session.scalars(
-                select(ConversationMember.conversation_id).where(ConversationMember.user_id == user_id)
-            )
-        ).all()
-    )
-    total = 0
-    for conv_id in conversation_ids:
-        total += await conversation_unread(session, conv_id, user_id)
-    return total
+    return int(await session.scalar(unread_count_query(user_id)) or 0)
 
 
 async def set_muted(session: AsyncSession, user_id: uuid.UUID, conversation_id: uuid.UUID, muted: bool) -> bool:
@@ -379,45 +448,53 @@ async def search_messages(session: AsyncSession, user_id: uuid.UUID, query: str,
 
 
 async def inbox(session: AsyncSession, user_id: uuid.UUID, query: str = "") -> list[dict]:
-    """List conversations for the inbox, ordered by last activity."""
-    member_conv_ids = select(ConversationMember.conversation_id).where(ConversationMember.user_id == user_id)
+    """List conversations for the inbox, ordered by last activity.
+
+    Batched: the old loop ran ~8 queries per conversation (other user, last
+    message, unread cursor, unread count, presence). Now it is five queries total
+    no matter how many conversations the user has.
+    """
     stmt = (
         select(Conversation, ConversationMember)
         .join(ConversationMember, ConversationMember.conversation_id == Conversation.id)
         .where(ConversationMember.user_id == user_id)
         .order_by(Conversation.last_message_at.desc().nullslast(), Conversation.created_at.desc())
     )
-    results = []
-    for conversation, member in (await session.execute(stmt)).all():
-        other_id = conversation.user_b_id if conversation.user_a_id == user_id else conversation.user_a_id
-        other = await session.get(User, other_id)
-        if other is None:
-            continue
-        if query and query.lower() not in (other.display_name or "").lower() and query.lower() not in (other.email or "").split("@")[0].lower():
-            continue
-        last_deleted = (
-            select(MessageDeletion.message_id).where(MessageDeletion.user_id == user_id).scalar_subquery()
+    rows = (await session.execute(stmt)).all()
+    if not rows:
+        return []
+    other_ids = [c.user_b_id if c.user_a_id == user_id else c.user_a_id for c, _ in rows]
+    others = {u.id: u for u in (await session.scalars(select(User).where(User.id.in_(other_ids)))).all()}
+    needle = query.lower()
+    kept = [
+        (conversation, member, others[other_id])
+        for conversation, member in rows
+        if (other_id := (conversation.user_b_id if conversation.user_a_id == user_id else conversation.user_a_id)) in others
+        and (
+            not needle
+            or needle in (others[other_id].display_name or "").lower()
+            or needle in (others[other_id].email or "").split("@")[0].lower()
         )
-        last = await session.scalar(
-            select(Message)
-            .where(Message.conversation_id == conversation.id, Message.id.not_in(last_deleted))
-            .order_by(Message.created_at.desc())
-            .limit(1)
-        )
-        unread = await conversation_unread(session, conversation.id, user_id)
-        from app.services import presence
+    ]
+    if not kept:
+        return []
+    conversation_ids = [conversation.id for conversation, _, _ in kept]
+    unread = await _unread_by_conversation(session, user_id)
+    last = await _last_message_by_conversation(session, conversation_ids, user_id)
+    from app.services import presence
 
-        results.append(
-            {
-                "conversation": conversation,
-                "member": other,
-                "last_message": last,
-                "unread": int(unread or 0),
-                "muted": member.muted,
-                "online": await presence.is_online_live(session, other.id),
-            }
-        )
-    return results
+    online = await presence.is_online_live_many(session, [other.id for _, _, other in kept])
+    return [
+        {
+            "conversation": conversation,
+            "member": other,
+            "last_message": last.get(conversation.id),
+            "unread": unread.get(conversation.id, 0),
+            "muted": member.muted,
+            "online": online.get(other.id, False),
+        }
+        for conversation, member, other in kept
+    ]
 
 
 async def create_new_message_notification(session: AsyncSession, recipient_id: uuid.UUID, actor_id: uuid.UUID, conversation_id: uuid.UUID) -> None:

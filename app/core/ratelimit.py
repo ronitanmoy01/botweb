@@ -57,8 +57,9 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import iter_route_contexts
 from limits import parse_many
 from slowapi import Limiter
-from slowapi.middleware import SlowAPIMiddleware, _should_exempt, sync_check_limits
+from slowapi.middleware import _should_exempt, sync_check_limits
 from slowapi.wrappers import Limit, LimitGroup
+from starlette.datastructures import MutableHeaders
 from starlette.responses import Response
 from starlette.routing import Match
 
@@ -501,21 +502,37 @@ def _route_handler(app: Any, scope: Any) -> Callable | None:
     return None
 
 
-class RouteAwareSlowAPIMiddleware(SlowAPIMiddleware):
-    """SlowAPI middleware that also covers routes on included APIRouters."""
+class RouteAwareSlowAPIMiddleware:
+    """Rate limit middleware that also covers routes on included APIRouters.
 
-    async def dispatch(self, request: Request, call_next: Callable) -> Response:
-        app = request.app
+    Pure ASGI, not BaseHTTPMiddleware: a client disconnect then never runs the
+    request inside a middleware cancel scope that cancels in-flight DB cleanup.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> Any:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        app = scope["app"]
         lim_ = app.state.limiter
         if not lim_.enabled:
-            return await call_next(request)
-        handler = _route_handler(app, request.scope)
+            return await self.app(scope, receive, send)
+        handler = _route_handler(app, scope)
         if _should_exempt(lim_, handler):
-            return await call_next(request)
+            return await self.app(scope, receive, send)
+        request = Request(scope, receive=receive, send=send)
         error_response, should_inject_headers = sync_check_limits(lim_, request, handler, app)
         if error_response is not None:
-            return error_response
-        response = await call_next(request)
-        if should_inject_headers:
-            response = lim_._inject_headers(response, request.state.view_rate_limit)
-        return response
+            return await error_response(scope, receive, send)
+        if not should_inject_headers:
+            return await self.app(scope, receive, send)
+
+        async def send_with_headers(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                message.setdefault("headers", [])
+                lim_._inject_asgi_headers(MutableHeaders(scope=message), request.state.view_rate_limit)
+            await send(message)
+
+        return await self.app(scope, receive, send_with_headers)

@@ -77,6 +77,18 @@ async def is_online_live(session: AsyncSession, user_id: uuid.UUID) -> bool:
     return presence.last_seen_at > _utcnow() - timedelta(seconds=PRESENCE_GRACE_SECONDS)
 
 
+async def is_online_live_many(session: AsyncSession, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, bool]:
+    """Online state for a page of users in ONE query instead of one per row."""
+    if not user_ids:
+        return {}
+    cutoff = _utcnow() - timedelta(seconds=PRESENCE_GRACE_SECONDS)
+    rows = (
+        await session.scalars(select(UserPresence).where(UserPresence.user_id.in_(user_ids)))
+    ).all()
+    recent = {row.user_id for row in rows if row.last_seen_at is not None and row.last_seen_at > cutoff}
+    return {user_id: dispatcher.has_connection(user_id) or user_id in recent for user_id in user_ids}
+
+
 async def conversation_partners(session: AsyncSession, user_id: uuid.UUID) -> list[uuid.UUID]:
     """Everyone who should see this user's online dot: conversation partners and friends."""
     from app.models.friends import Friendship

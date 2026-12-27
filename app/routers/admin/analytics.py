@@ -1,7 +1,7 @@
 import csv
 import io
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import HTMLResponse
@@ -59,7 +59,7 @@ async def analytics_index(
     admin: User = Depends(require_roles(*ADMIN_ROLES)),
 ) -> HTMLResponse:
     # SQLite CURRENT_TIMESTAMP (View's default) is UTC, so cutoffs must be UTC too.
-    end = datetime.utcnow()
+    end = datetime.now(timezone.utc).replace(tzinfo=None)
     start = end - timedelta(days=days)
     today_start = end.replace(hour=0, minute=0, second=0, microsecond=0)
     yesterday_start = today_start - timedelta(days=1)

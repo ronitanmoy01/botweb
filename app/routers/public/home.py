@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_session
 from app.core.templating import templates
 from app.core.config import get_settings
-from app.models.catalog import Movie, MovieStatus, Series
+from app.models.catalog import Movie, MovieStatus, Series, light_load
 
 router = APIRouter()
 
@@ -78,6 +78,7 @@ async def home(request: Request, session: AsyncSession = Depends(get_session)) -
             .where(Movie.status == MovieStatus.PUBLISHED, Movie.is_featured == True)
             .order_by(Movie.published_at.desc())
             .limit(5)
+            .options(*light_load(Movie))
         )
     ).all()
     featured_series = (
@@ -86,6 +87,7 @@ async def home(request: Request, session: AsyncSession = Depends(get_session)) -
             .where(Series.status == MovieStatus.PUBLISHED, Series.is_featured == True)
             .order_by(Series.published_at.desc())
             .limit(5)
+            .options(*light_load(Series))
         )
     ).all()
     featured = featured_movies + featured_series
@@ -95,6 +97,7 @@ async def home(request: Request, session: AsyncSession = Depends(get_session)) -
             .where(Movie.status == MovieStatus.PUBLISHED, Movie.is_exclusive == True)
             .order_by(Movie.published_at.desc())
             .limit(10)
+            .options(*light_load(Movie))
         )
     ).all()
     exclusive_series = (
@@ -103,16 +106,17 @@ async def home(request: Request, session: AsyncSession = Depends(get_session)) -
             .where(Series.status == MovieStatus.PUBLISHED, Series.is_exclusive == True)
             .order_by(Series.published_at.desc())
             .limit(10)
+            .options(*light_load(Series))
         )
     ).all()
     latest_movies = (
         await session.scalars(
-            select(Movie).where(Movie.status == MovieStatus.PUBLISHED).order_by(Movie.published_at.desc()).limit(12)
+            select(Movie).where(Movie.status == MovieStatus.PUBLISHED).order_by(Movie.published_at.desc()).limit(12).options(*light_load(Movie))
         )
     ).all()
     latest_series = (
         await session.scalars(
-            select(Series).where(Series.status == MovieStatus.PUBLISHED).order_by(Series.published_at.desc()).limit(12)
+            select(Series).where(Series.status == MovieStatus.PUBLISHED).order_by(Series.published_at.desc()).limit(12).options(*light_load(Series))
         )
     ).all()
     return templates.TemplateResponse(

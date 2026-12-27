@@ -10,7 +10,7 @@ from app.core.ratelimit import anonymous, limit, per_ip, signed_in
 from app.core.templating import templates
 from app.dependencies.auth import get_current_user
 from app.models.analytics import View
-from app.models.catalog import Category, Country, Genre, Language, Movie, MovieStatus, Season, Series
+from app.models.catalog import Category, Country, Genre, Language, Movie, MovieStatus, Season, Series, light_load
 from app.models.user import ADMIN_ROLES, User
 from app.routers.member.social import social_context
 from app.services.admin_log import redirect_target
@@ -42,6 +42,7 @@ async def _taxonomy_movies(
             select(Movie)
             .where(Movie.status == MovieStatus.PUBLISHED, movie_relation.any(model.id == item.id))
             .order_by(Movie.published_at.desc(), Movie.created_at.desc())
+            .options(*light_load(Movie))
         )
     ).all()
     series = (
@@ -49,6 +50,7 @@ async def _taxonomy_movies(
             select(Series)
             .where(Series.status == MovieStatus.PUBLISHED, series_relation.any(model.id == item.id))
             .order_by(Series.published_at.desc(), Series.created_at.desc())
+            .options(*light_load(Series))
         )
     ).all()
     return templates.TemplateResponse(
@@ -63,6 +65,7 @@ async def movies_list(request: Request, session: AsyncSession = Depends(get_sess
             select(Movie)
             .where(Movie.status == MovieStatus.PUBLISHED)
             .order_by(Movie.published_at.desc(), Movie.created_at.desc())
+            .options(*light_load(Movie))
         )
     ).all()
     return templates.TemplateResponse(
@@ -116,6 +119,7 @@ async def series_list(request: Request, session: AsyncSession = Depends(get_sess
             select(Series)
             .where(Series.status == MovieStatus.PUBLISHED)
             .order_by(Series.published_at.desc(), Series.created_at.desc())
+            .options(*light_load(Series))
         )
     ).all()
     return templates.TemplateResponse(
@@ -213,6 +217,7 @@ async def exclusive_list(request: Request, session: AsyncSession = Depends(get_s
             select(Movie)
             .where(Movie.status == MovieStatus.PUBLISHED, Movie.is_exclusive == True)
             .order_by(Movie.published_at.desc())
+            .options(*light_load(Movie))
         )
     ).all()
     series = (
@@ -220,6 +225,7 @@ async def exclusive_list(request: Request, session: AsyncSession = Depends(get_s
             select(Series)
             .where(Series.status == MovieStatus.PUBLISHED, Series.is_exclusive == True)
             .order_by(Series.published_at.desc())
+            .options(*light_load(Series))
         )
     ).all()
     return templates.TemplateResponse(
@@ -235,6 +241,7 @@ async def latest_list(request: Request, session: AsyncSession = Depends(get_sess
             .where(Movie.status == MovieStatus.PUBLISHED)
             .order_by(Movie.published_at.desc(), Movie.created_at.desc())
             .limit(20)
+            .options(*light_load(Movie))
         )
     ).all()
     series = (
@@ -243,6 +250,7 @@ async def latest_list(request: Request, session: AsyncSession = Depends(get_sess
             .where(Series.status == MovieStatus.PUBLISHED)
             .order_by(Series.published_at.desc(), Series.created_at.desc())
             .limit(20)
+            .options(*light_load(Series))
         )
     ).all()
     return templates.TemplateResponse(request, "public/movies_list.html", {"page_title": "Latest", "movies": movies, "series": series})

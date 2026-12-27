@@ -99,7 +99,7 @@ async def update_avatar(
     session: AsyncSession = Depends(get_session),
 ):
     """Update the user's avatar URL."""
-    from datetime import datetime
+    from datetime import datetime, timezone
     from app.services import avatar_service
     check_csrf(request, csrf_token)
     if user is None:
@@ -116,7 +116,7 @@ async def update_avatar(
     else:
         user.avatar_url = None
         user.avatar_source = None
-    user.avatar_updated_at = datetime.utcnow()
+    user.avatar_updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await session.commit()
     request.session["flash_message"] = "Avatar updated." if url else "Avatar reset to default."
     return RedirectResponse(_EDIT_URL, status_code=303)

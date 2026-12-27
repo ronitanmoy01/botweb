@@ -47,6 +47,32 @@ async def are_friends(session: AsyncSession, a: uuid.UUID, b: uuid.UUID) -> bool
     return row is not None
 
 
+async def blocked_ids(session: AsyncSession, viewer_id: uuid.UUID, candidates: list[uuid.UUID]) -> set[uuid.UUID]:
+    """Which candidates have a block with the viewer (either direction), in ONE query."""
+    if not candidates:
+        return set()
+    rows = await session.execute(
+        select(UserBlock.blocker_id, UserBlock.blocked_id).where(
+            UserBlock.blocker_id.in_([viewer_id, *candidates]),
+            UserBlock.blocked_id.in_([viewer_id, *candidates]),
+        )
+    )
+    return {blocked if blocker == viewer_id else blocker for blocker, blocked in rows.all()}
+
+
+async def friendship_ids(session: AsyncSession, viewer_id: uuid.UUID, candidates: list[uuid.UUID]) -> set[uuid.UUID]:
+    """Which candidates are friends with the viewer, in ONE query."""
+    if not candidates:
+        return set()
+    rows = await session.execute(
+        select(Friendship.user_a_id, Friendship.user_b_id).where(
+            Friendship.user_a_id.in_([viewer_id, *candidates]),
+            Friendship.user_b_id.in_([viewer_id, *candidates]),
+        )
+    )
+    return {b if a == viewer_id else a for a, b in rows.all()}
+
+
 async def can_view_member(session: AsyncSession, viewer: User | None, target: User) -> bool:
     """Whether `viewer` may see `target` in discovery, profiles and search.
 

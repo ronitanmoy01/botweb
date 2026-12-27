@@ -43,11 +43,13 @@ async def friends_list(
     # Friendship pairs where user is either user_a or user_b
     stmt = select(Friendship).where(or_(Friendship.user_a_id == user.id, Friendship.user_b_id == user.id))
     rows = (await session.scalars(stmt)).all()
+    friend_ids = [f.user_b_id if f.user_a_id == user.id else f.user_a_id for f in rows]
+    users = {u.id: u for u in (await session.scalars(select(User).where(User.id.in_(friend_ids)))).all()}
+    online_map = await presence.is_online_live_many(session, list(users))
 
     friend_list = []
-    for friendship in rows:
-        friend_id = friendship.user_b_id if friendship.user_a_id == user.id else friendship.user_a_id
-        friend = await session.get(User, friend_id)
+    for friendship, friend_id in zip(rows, friend_ids):
+        friend = users.get(friend_id)
         if friend is None or not friend.is_active:
             continue
         if q.strip() and q.lower() not in (friend.display_name or "").lower():
@@ -55,7 +57,7 @@ async def friends_list(
         friend_list.append({
             "user": friend,
             "friendship": friendship,
-            "online": await presence.is_online_live(session, friend.id),
+            "online": online_map.get(friend.id, False),
         })
 
     friend_list.sort(key=lambda x: x["user"].display_name or x["user"].email)
@@ -89,17 +91,20 @@ async def friend_requests(
         )
     ).all()
 
-    incoming_enriched = []
-    for req in incoming:
-        requester = await session.get(User, req.requester_id)
-        if requester:
-            incoming_enriched.append({"request": req, "user": requester})
-
-    outgoing_enriched = []
-    for req in outgoing:
-        recipient = await session.get(User, req.recipient_id)
-        if recipient:
-            outgoing_enriched.append({"request": req, "user": recipient})
+    requester_ids = {req.requester_id for req in incoming}
+    recipient_ids = {req.recipient_id for req in outgoing}
+    users = {
+        u.id: u
+        for u in (
+            await session.scalars(select(User).where(User.id.in_(requester_ids | recipient_ids)))
+        ).all()
+    }
+    incoming_enriched = [
+        {"request": req, "user": users[req.requester_id]} for req in incoming if req.requester_id in users
+    ]
+    outgoing_enriched = [
+        {"request": req, "user": users[req.recipient_id]} for req in outgoing if req.recipient_id in users
+    ]
 
     return templates.TemplateResponse(
         request,
@@ -234,12 +239,13 @@ async def blocked_list(
     blocks = (
         await session.scalars(select(UserBlock).where(UserBlock.blocker_id == user.id).order_by(UserBlock.created_at.desc()))
     ).all()
-
-    blocked = []
-    for block in blocks:
-        blocked_user = await session.get(User, block.blocked_id)
-        if blocked_user:
-            blocked.append({"block": block, "user": blocked_user})
+    users = {
+        u.id: u
+        for u in (
+            await session.scalars(select(User).where(User.id.in_({b.blocked_id for b in blocks})))
+        ).all()
+    }
+    blocked = [{"block": block, "user": users[block.blocked_id]} for block in blocks if block.blocked_id in users]
 
     return templates.TemplateResponse(
         request,

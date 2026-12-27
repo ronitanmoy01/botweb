@@ -51,11 +51,14 @@ _CONNECT_ATTEMPTS = 3
 _CONNECT_PAUSE_SECONDS = 0.5
 
 
-async def _ping(session: AsyncSession) -> None:
-    """Force a live connection. Only a reachable database returns normally."""
-    from sqlalchemy import text
+async def _connect(session: AsyncSession) -> None:
+    """Force a live connection. Only a reachable database returns normally.
 
-    await session.execute(text("SELECT 1"))
+    ``session.connection()`` checks a connection out of the pool (and, with
+    ``pool_pre_ping``, validates it) — the same work the first real query would
+    do. Issuing an extra ``SELECT 1`` here added a round trip to every request.
+    """
+    await session.connection()
 
 
 # SQLite async engine uses a sync connection pool internally; the "connect" event
@@ -88,7 +91,7 @@ async def get_session() -> AsyncIterator[AsyncSession]:
     for attempt in range(_CONNECT_ATTEMPTS):
         session = SessionLocal()
         try:
-            await _ping(session)
+            await _connect(session)
         except Exception as exc:  # noqa: BLE001 - reconnect on any connect failure
             last_error = exc
             await session.close()
